@@ -145,10 +145,19 @@ Copie o `database_id` retornado pelo comando e atualize o campo `"database_id"` 
 ]
 ```
 
-### 3. Aplicar migrations no D1 de produção
+### 3. Backup e Aplicação de Migrations no D1 de Produção
+
+Antes de aplicar migrations em produção, exporte um backup completo fora do repositório:
+
+```bash
+npx wrangler d1 export taimoney-db --remote --output=/tmp/taimoney-predeploy-backup.sql
+```
+
+Em seguida, aplique somente as migrations pendentes:
 
 ```bash
 npm run db:migrate:remote
+npx wrangler d1 migrations list taimoney-db --remote
 ```
 
 ### 4. Configurar segredos de produção
@@ -156,24 +165,41 @@ npm run db:migrate:remote
 ```bash
 npx wrangler secret put BETTER_AUTH_SECRET
 npx wrangler secret put BETTER_AUTH_URL
+npx wrangler secret put TRUSTED_ORIGINS
 npx wrangler secret put ADMIN_EMAILS
 npx wrangler secret put RESEND_API_KEY
 npx wrangler secret put EMAIL_FROM
 ```
 
 - `BETTER_AUTH_SECRET`: string aleatória forte (`openssl rand -base64 32`).
-- `BETTER_AUTH_URL`: URL pública final (ex.: `https://taimoney.seu-subdominio.workers.dev` ou domínio customizado).
-- `ADMIN_EMAILS` *(opcional)*: e-mails de administradores iniciais separados por vírgula.
-- `RESEND_API_KEY` e `EMAIL_FROM` *(opcionais)*: credenciais do Resend para envio real de e-mails de convites administrativos, convites familiares e recuperação de senha (ex.: `Taimoney <noreply@seudominio.com.br>`). Sem essas variáveis, os endpoints retornam `deliveryMode: "manual_link"` para cópia manual do link.
+- `BETTER_AUTH_URL`: URL pública de produção (`https://taimoney.s4muk4z.workers.dev` ou domínio customizado).
+- `TRUSTED_ORIGINS`: origens legítimas permitidas separadas por vírgula (ex.: `https://taimoney.s4muk4z.workers.dev`).
+- `ADMIN_EMAILS` *(pendente de configuração externa conforme e-mail do administrador)*: e-mails de administradores iniciais separados por vírgula (ou promoção via `node scripts/promote-admin.mjs <email> --remote`).
+- `RESEND_API_KEY` e `EMAIL_FROM` *(pendentes de credencial/domínio verificado no Resend)*: envio real de convites e recuperação de senha (ex.: `Taimoney <noreply@seudominio.com.br>`). Sem essas variáveis, os endpoints operam em `deliveryMode: "manual_link"` sem simular envio.
 
-### 5. Build e Deploy
-
-> **Nota:** Nenhuma etapa de commit, push ou deploy remoto é executada automaticamente; execute os comandos abaixo manualmente quando desejar publicar.
+### 5. Build, Deploy e Rollback / Recuperação
 
 ```bash
 npm run build
 npx wrangler deploy
 ```
+
+#### Ambiente de Produção Publicado
+- **URL de Produção:** `https://taimoney.s4muk4z.workers.dev`
+- **Worker:** `taimoney` (D1 `taimoney-db`, `database_id`: `48980696-b913-40d5-8bda-cd3d99799d1e`)
+- **Commit de Release (código):** `6ed19c4f63aa1d4d5b3ea1de587f7a25f15b046b` (branch `main`, `v1.0.0`)
+- **Versão Ativa na Cloudflare:** `91b4a85b-a02d-42d6-8ff9-390bb8c23ae7`
+
+#### Procedimento de Rollback e Recuperação
+1. Liste os deployments recentes e identifique o `Version ID` estável anterior:
+   ```bash
+   npx wrangler deployments list
+   ```
+2. Reverta o Worker para a versão anterior sem apagar dados do D1:
+   ```bash
+   npx wrangler rollback <VERSION_ID>
+   ```
+3. Caso seja necessário restaurar o banco após validação de compatibilidade, utilize o arquivo SQL exportado previamente com `npx wrangler d1 execute taimoney-db --remote --file=/tmp/taimoney-predeploy-backup.sql` (apenas após confirmar ausência de perda de dados recentes).
 
 ---
 
