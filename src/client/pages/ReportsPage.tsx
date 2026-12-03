@@ -1,0 +1,356 @@
+import { useState } from "react";
+import { Download, Printer } from "lucide-react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { formatBRL } from "@shared/finance/currency";
+import { formatDateBR, formatMonthBR } from "@shared/finance/dates";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card, CardHeader, CardTitle } from "@/components/ui/Card";
+import { Select } from "@/components/ui/Select";
+import { useMonth } from "@/contexts/MonthContext";
+import { usePanel } from "@/contexts/PanelContext";
+import { useReportsQuery } from "@/hooks/useAppQueries";
+
+const BRAND_CHART_COLORS = [
+  "#FF5097",
+  "#C5DC4A",
+  "#B80D57",
+  "#796B74",
+  "#FF85B8",
+  "#8EA824",
+  "#352630",
+];
+
+export function ReportsPage() {
+  const { month } = useMonth();
+  const { panel } = usePanel();
+  const [monthsWindow, setMonthsWindow] = useState(6);
+  const { data, isLoading } = useReportsQuery(month, monthsWindow, panel);
+
+  const handleDownloadCsv = () => {
+    window.location.href = `/api/reports/export.csv?month=${encodeURIComponent(month)}&panel=${panel}`;
+  };
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  if (isLoading || !data) {
+    return (
+      <div className="space-y-4">
+        <div className="h-32 animate-pulse rounded-3xl bg-[var(--color-pink-soft)]" />
+        <div className="h-64 animate-pulse rounded-3xl bg-[var(--color-pink-soft)]" />
+      </div>
+    );
+  }
+
+  const seriesChartData = data.monthlySeries.map((m) => ({
+    label: m.label,
+    Receitas: Number((m.incomeCents / 100).toFixed(2)),
+    Saídas: Number((m.outflowsCents / 100).toFixed(2)),
+    Cartão: Number((m.creditCardDueCents / 100).toFixed(2)),
+  }));
+
+  const futureChartData = data.futureCommitments.map((f) => ({
+    label: f.label,
+    Parcelas: Number((f.totalCents / 100).toFixed(2)),
+  }));
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div>
+          <h2 className="font-display text-xl text-[var(--color-text)]">
+            Relatórios e Histórico · {formatMonthBR(month)}
+          </h2>
+          <p className="text-xs text-[var(--color-text-muted)]">
+            Visão consolidada por categoria, responsável no cartão, faturas, empréstimos e
+            compromissos futuros.
+          </p>
+        </div>
+
+        <div className="no-print flex flex-wrap items-center gap-2">
+          <Select
+            value={String(monthsWindow)}
+            onChange={(e) => setMonthsWindow(Number(e.target.value))}
+          >
+            <option value="3">Últimos 3 meses</option>
+            <option value="6">Últimos 6 meses</option>
+            <option value="12">Últimos 12 meses</option>
+          </Select>
+
+          <Button variant="secondary" onClick={handleDownloadCsv}>
+            <Download className="h-4 w-4" />
+            Exportar CSV
+          </Button>
+          <Button onClick={handlePrint}>
+            <Printer className="h-4 w-4" />
+            Imprimir / PDF
+          </Button>
+        </div>
+      </div>
+
+      {/* Resumo consolidado do mês */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <Card tone="lime" className="p-4">
+          <p className="text-xs font-bold text-[var(--color-text-muted)]">Receitas</p>
+          <p className="mt-1 text-lg font-extrabold tabular-nums text-[var(--color-text)]">
+            {formatBRL(data.summary.incomeCents)}
+          </p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-xs font-bold text-[var(--color-text-muted)]">Débito + Pix</p>
+          <p className="mt-1 text-lg font-extrabold tabular-nums text-[var(--color-text)]">
+            {formatBRL(data.summary.debitCents + data.summary.pixExpenseCents)}
+          </p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-xs font-bold text-[var(--color-text-muted)]">Cartão (vencimento)</p>
+          <p className="mt-1 text-lg font-extrabold tabular-nums text-[var(--color-text)]">
+            {formatBRL(data.summary.creditCardDueCents)}
+          </p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-xs font-bold text-[var(--color-text-muted)]">
+            Pix Emprestado / Devolvido
+          </p>
+          <p className="mt-1 text-sm font-extrabold tabular-nums text-[var(--color-text)]">
+            −{formatBRL(data.loansSummary.lentInMonthCents)} / +
+            {formatBRL(data.loansSummary.repaidInMonthCents)}
+          </p>
+        </Card>
+        <Card tone="pink" className="p-4">
+          <p className="text-xs font-bold text-[var(--color-text-muted)]">Saldo projetado</p>
+          <p
+            className={`mt-1 text-lg font-extrabold tabular-nums ${
+              data.summary.projectedBalanceCents >= 0
+                ? "text-[var(--color-text)]"
+                : "text-[var(--color-danger)]"
+            }`}
+          >
+            {formatBRL(data.summary.projectedBalanceCents)}
+          </p>
+        </Card>
+      </div>
+
+      {/* Gráficos principais */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Receitas vs Saídas ({monthsWindow} meses)</CardTitle>
+          </CardHeader>
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={seriesChartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f0e5eb" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                <YAxis tick={{ fontSize: 11 }} />
+                <Tooltip
+                  formatter={(value) => formatBRL(Math.round(Number(value || 0) * 100))}
+                />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Bar dataKey="Receitas" fill="#CFE35B" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="Saídas" fill="#FF5097" radius={[8, 8, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Despesas por categoria ({formatMonthBR(month)})</CardTitle>
+          </CardHeader>
+          {data.byCategory.length === 0 ? (
+            <p className="py-16 text-center text-xs text-[var(--color-text-muted)]">
+              Nenhuma despesa registrada para este mês.
+            </p>
+          ) : (
+            <div className="grid items-center gap-4 sm:grid-cols-2">
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={data.byCategory}
+                      dataKey="totalCents"
+                      nameKey="name"
+                      innerRadius={48}
+                      outerRadius={80}
+                      paddingAngle={3}
+                    >
+                      {data.byCategory.map((entry, idx) => (
+                        <Cell
+                          key={entry.categoryId}
+                          fill={BRAND_CHART_COLORS[idx % BRAND_CHART_COLORS.length]}
+                        />
+                      ))}
+                    </Pie>
+                    <Tooltip formatter={(value) => formatBRL(Number(value || 0))} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <ul className="space-y-1.5 text-xs">
+                {data.byCategory.map((cat, idx) => (
+                  <li key={cat.categoryId} className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 truncate">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{
+                          backgroundColor: BRAND_CHART_COLORS[idx % BRAND_CHART_COLORS.length],
+                        }}
+                      />
+                      <span className="truncate font-semibold">{cat.name}</span>
+                    </span>
+                    <strong className="tabular-nums">{formatBRL(cat.totalCents)}</strong>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Card>
+      </div>
+
+      {/* Cartão por responsável & Parcelas futuras */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Gastos no cartão por responsável ({formatMonthBR(month)})</CardTitle>
+          </CardHeader>
+          {data.creditByPerson.length === 0 ? (
+            <p className="py-8 text-center text-xs text-[var(--color-text-muted)]">
+              Nenhuma parcela com vencimento neste mês.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {data.creditByPerson.map((person, idx) => (
+                <div
+                  key={person.personId}
+                  className="flex items-center justify-between rounded-2xl bg-[var(--color-pink-soft)] px-3.5 py-2.5 text-xs"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className="h-3 w-3 rounded-full"
+                      style={{
+                        backgroundColor: BRAND_CHART_COLORS[idx % BRAND_CHART_COLORS.length],
+                      }}
+                    />
+                    <span className="font-bold text-[var(--color-text)]">{person.name}</span>
+                  </div>
+                  <span className="text-sm font-extrabold tabular-nums text-[var(--color-text)]">
+                    {formatBRL(person.totalCents)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Compromissos em parcelas futuras</CardTitle>
+          </CardHeader>
+          {futureChartData.length === 0 ? (
+            <p className="py-8 text-center text-xs text-[var(--color-text-muted)]">
+              Nenhuma parcela futura comprometida após {formatMonthBR(month)}.
+            </p>
+          ) : (
+            <div className="h-52 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={futureChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#f0e5eb" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                  <YAxis tick={{ fontSize: 11 }} />
+                  <Tooltip
+                    formatter={(value) => formatBRL(Math.round(Number(value || 0) * 100))}
+                  />
+                  <Bar dataKey="Parcelas" fill="#FF5097" radius={[8, 8, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </Card>
+      </div>
+
+      {/* Faturas do mês e Parcelas futuras detalhadas */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Faturas com vencimento em {formatMonthBR(month)}</CardTitle>
+          </CardHeader>
+          {data.monthInvoices.length === 0 ? (
+            <p className="py-4 text-xs text-[var(--color-text-muted)]">
+              Sem faturas vencendo neste mês.
+            </p>
+          ) : (
+            <div className="divide-y divide-[var(--color-border)] text-xs">
+              {data.monthInvoices.map((inv) => (
+                <div key={inv.id} className="flex items-center justify-between py-2.5">
+                  <div>
+                    <p className="font-bold text-[var(--color-text)]">{inv.cardName}</p>
+                    <p className="text-[var(--color-text-muted)]">
+                      Vencimento: {formatDateBR(inv.dueDate)}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-extrabold tabular-nums text-[var(--color-text)]">
+                      {formatBRL(inv.calculatedTotalCents)}
+                    </p>
+                    <Badge variant={inv.status === "paid" ? "lime" : "amber"}>
+                      {inv.status === "paid"
+                        ? "Paga"
+                        : inv.status === "overdue"
+                          ? "Vencida"
+                          : inv.status === "closed"
+                            ? "Fechada"
+                            : "Aberta"}
+                    </Badge>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Próximas parcelas (após {formatMonthBR(month)})</CardTitle>
+          </CardHeader>
+          {data.futureInstallmentDetails.length === 0 ? (
+            <p className="py-4 text-xs text-[var(--color-text-muted)]">
+              Nenhuma parcela futura encontrada.
+            </p>
+          ) : (
+            <div className="max-h-64 divide-y divide-[var(--color-border)] overflow-y-auto text-xs">
+              {data.futureInstallmentDetails.map((item) => (
+                <div key={item.id} className="flex items-center justify-between gap-2 py-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-bold text-[var(--color-text)]">
+                      {item.description} ({item.installmentLabel})
+                    </p>
+                    <p className="text-[var(--color-text-muted)]">
+                      {item.cardName} · {item.personName} · Vence {formatDateBR(item.dueDate)}
+                    </p>
+                  </div>
+                  <span className="shrink-0 font-extrabold tabular-nums text-[var(--color-text)]">
+                    {formatBRL(item.amountCents)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}

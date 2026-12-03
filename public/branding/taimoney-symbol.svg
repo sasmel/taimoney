@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 150" fill="none">
+  <!-- Raios da moeda -->
+  <path d="M52 24L60 28M50 38L58 38M124 24L116 28M126 38L118 38" stroke="#E4F482" stroke-width="5" stroke-linecap="round"/>
+
+  <!-- Moeda R$ -->
+  <circle cx="88" cy="30" r="21" fill="#FDE047" stroke="#B80D57" stroke-width="5"/>
+  <text x="88" y="36" text-anchor="middle" font-family="'Lilita One', 'Nunito Sans', sans-serif" font-weight="800" font-size="18" fill="#B80D57">R$</text>
+
+  <!-- Rabinho do cofrinho -->
+  <path d="M127 77C134 73 139 79 134 85C131 89 126 88 125 84" stroke="#B80D57" stroke-width="5" stroke-linecap="round" fill="none"/>
+
+  <!-- Corpo do cofrinho -->
+  <path d="M40 96C34 73 45 48 64 46C70 46 74 50 78 52C88 50 99 51 107 55C113 51 121 51 125 56C131 63 130 75 129 84C129 107 112 122 86 122C58 122 44 111 40 96Z" fill="#E4F482" stroke="#B80D57" stroke-width="5.5" stroke-linejoin="round"/>
+
+  <!-- Orelha esquerda -->
+  <path d="M46 66C41 53 45 45 55 48C61 50 65 55 66 60" fill="#E4F482" stroke="#B80D57" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M49 61C48 55 50 52 56 54C59 55 60 58 60 60Z" fill="#FF5097"/>
+
+  <!-- Orelha direita -->
+  <path d="M98 63C102 53 111 50 118 54C122 57 123 64 119 71" fill="#E4F482" stroke="#B80D57" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M104 63C107 58 112 56 115 59C117 61 116 65 114 67Z" fill="#FF5097"/>
+
+  <!-- Fenda da moeda -->
+  <path d="M75 56C82 54 94 54 101 57" stroke="#B80D57" stroke-width="4.5" stroke-linecap="round"/>
+
+  <!-- Olhinhos felizes e sorriso -->
+  <path d="M58 84C60 78 68 78 70 84" stroke="#B80D57" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+  <path d="M90 88C93 82 101 83 102 90" stroke="#B80D57" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+  <path d="M74 91C76 97 83 97 85 91" stroke="#B80D57" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+
+  <!-- Bochechas Pink Lemonade -->
+  <ellipse cx="54" cy="96" rx="7.5" ry="5.5" fill="#FF5097"/>
+  <ellipse cx="98" cy="101" rx="7.5" ry="5.5" fill="#FF5097"/>
+
+  <!-- Barrinhas de crescimento e seta -->
+  <path d="M132 79C144 76 155 67 161 57M152 55L163 54L165 65" stroke="#B80D57" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M132 79C144 76 155 67 161 57" stroke="#E4F482" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+
+  <rect x="128" y="106" width="11" height="15" rx="3.5" fill="#E4F482" stroke="#B80D57" stroke-width="4"/>
+  <rect x="142" y="96" width="11" height="25" rx="3.5" fill="#E4F482" stroke="#B80D57" stroke-width="4"/>
+  <rect x="156" y="84" width="11" height="37" rx="3.5" fill="#E4F482" stroke="#B80D57" stroke-width="4"/>
+</svg>

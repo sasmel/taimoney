@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 110" fill="none">
+  <!-- Versão horizontal para fundo escuro -->
+  <g transform="translate(8, 5) scale(0.66)">
+    <path d="M52 24L60 28M50 38L58 38M124 24L116 28M126 38L118 38" stroke="#E4F482" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="88" cy="30" r="21" fill="#FDE047" stroke="#FF5097" stroke-width="5"/>
+    <text x="88" y="36" text-anchor="middle" font-family="'Lilita One', 'Nunito Sans', sans-serif" font-weight="800" font-size="18" fill="#352630">R$</text>
+    <path d="M40 96C34 73 45 48 64 46C70 46 74 50 78 52C88 50 99 51 107 55C113 51 121 51 125 56C131 63 130 75 129 84C129 107 112 122 86 122C58 122 44 111 40 96Z" fill="#E4F482" stroke="#FF5097" stroke-width="5.5" stroke-linejoin="round"/>
+    <path d="M46 66C41 53 45 45 55 48C61 50 65 55 66 60" fill="#E4F482" stroke="#FF5097" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M98 63C102 53 111 50 118 54C122 57 123 64 119 71" fill="#E4F482" stroke="#FF5097" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M58 84C60 78 68 78 70 84" stroke="#352630" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+    <path d="M90 88C93 82 101 83 102 90" stroke="#352630" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+    <path d="M74 91C76 97 83 97 85 91" stroke="#352630" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+    <ellipse cx="54" cy="96" rx="7.5" ry="5.5" fill="#FF5097"/>
+    <ellipse cx="98" cy="101" rx="7.5" ry="5.5" fill="#FF5097"/>
+  </g>
+  <text x="115" y="70" font-family="'Lilita One', 'Nunito Sans', sans-serif" font-weight="900" font-size="48" fill="#FF5097" stroke="#FF5097" stroke-width="8" stroke-linejoin="round">Taimoney</text>
+  <text x="115" y="70" font-family="'Lilita One', 'Nunito Sans', sans-serif" font-weight="900" font-size="48" fill="#E4F482">Taimoney</text>
+</svg>

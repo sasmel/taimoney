@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="16" fill="#FFF0F6"/>
+  <circle cx="32" cy="14" r="8.5" fill="#FDE047" stroke="#B80D57" stroke-width="2.5"/>
+  <text x="32" y="17" text-anchor="middle" font-family="sans-serif" font-weight="900" font-size="7.5" fill="#B80D57">R$</text>
+  <path d="M14 40C12 31 16 22 24 22C26 22 28 24 30 24C34 24 37 24 40 26C43 24 46 24 48 27C50 30 50 35 49 39C49 47 42 53 31 53C20 53 16 47 14 40Z" fill="#E4F482" stroke="#B80D57" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M17 28C15 23 17 20 21 21" fill="#E4F482" stroke="#B80D57" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M39 27C41 23 45 22 47 24" fill="#E4F482" stroke="#B80D57" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M22 36C23 34 26 34 27 36" stroke="#B80D57" stroke-width="2" stroke-linecap="round"/>
+  <path d="M35 37C36 35 39 35 40 37" stroke="#B80D57" stroke-width="2" stroke-linecap="round"/>
+  <path d="M29 39C30 41.5 32.5 41.5 33.5 39" stroke="#B80D57" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="20" cy="41" r="2.8" fill="#FF5097"/>
+  <circle cx="40" cy="42" r="2.8" fill="#FF5097"/>
+</svg>

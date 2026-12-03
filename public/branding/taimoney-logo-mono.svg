@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 110" fill="none">
+  <!-- Versão monocromática -->
+  <g transform="translate(10, 5) scale(0.66)">
+    <circle cx="88" cy="30" r="21" fill="none" stroke="currentColor" stroke-width="5"/>
+    <text x="88" y="36" text-anchor="middle" font-family="'Lilita One', 'Nunito Sans', sans-serif" font-weight="800" font-size="18" fill="currentColor">R$</text>
+    <path d="M40 96C34 73 45 48 64 46C70 46 74 50 78 52C88 50 99 51 107 55C113 51 121 51 125 56C131 63 130 75 129 84C129 107 112 122 86 122C58 122 44 111 40 96Z" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linejoin="round"/>
+    <path d="M58 84C60 78 68 78 70 84" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+    <path d="M90 88C93 82 101 83 102 90" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+    <path d="M74 91C76 97 83 97 85 91" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+  </g>
+  <text x="118" y="70" font-family="'Lilita One', 'Nunito Sans', sans-serif" font-weight="900" font-size="48" fill="currentColor">Taimoney</text>
+</svg>

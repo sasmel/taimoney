@@ -1,0 +1,18 @@
+# Exemplo de variáveis para ambiente local do Worker (.dev.vars)
+# Copie este arquivo para .dev.vars (não versionado) e preencha os segredos reais.
+
+# Chave secreta com no mínimo 32 caracteres aleatórios (ex: openssl rand -base64 32)
+BETTER_AUTH_SECRET="substitua-por-uma-chave-secreta-forte-com-32-caracteres-ou-mais"
+
+# URL pública da aplicação (em dev com Vite proxy use http://localhost:5173; com wrangler preview use http://127.0.0.1:8787)
+BETTER_AUTH_URL="http://localhost:5173"
+
+# Origens confiáveis adicionais separadas por vírgula (opcional)
+TRUSTED_ORIGINS="http://localhost:5173,http://127.0.0.1:8787"
+
+# Opcional: e-mails de administradores iniciais separados por vírgula
+# ADMIN_EMAILS="admin@seudominio.com.br"
+
+# Opcional: API Key do Resend para envio real de e-mails de recuperação de senha e convites em produção
+# RESEND_API_KEY=""
+# EMAIL_FROM="Taimoney <noreply@seudominio.com.br>"
