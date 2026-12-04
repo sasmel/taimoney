@@ -21,7 +21,7 @@ const DEFAULT_CATEGORIES = [
 
 const DEFAULT_PEOPLE = [
   { name: "Eu", groupType: "self" as const },
-  { name: "Mosa", groupType: "mosa" as const },
+  { name: "Mozi", groupType: "mosa" as const },
   { name: "Outras pessoas", groupType: "other" as const },
 ];
 
@@ -66,6 +66,7 @@ export async function ensureUserBootstrap(
       profileId,
       timezone: defaultTimezone,
       theme: "system",
+      mosaGroupLabel: "Gastos de Mozi",
       createdAt: now,
       updatedAt: now,
     });
@@ -75,6 +76,7 @@ export async function ensureUserBootstrap(
       profileId,
       timezone: defaultTimezone,
       theme: "system",
+      mosaGroupLabel: "Gastos de Mozi",
       createdAt: now,
       updatedAt: now,
     };

@@ -289,6 +289,7 @@ export const financialSettings = sqliteTable("financial_settings", {
     .references(() => financialProfiles.id, { onDelete: "cascade" }),
   timezone: text("timezone").notNull().default("America/Bahia"),
   theme: text("theme").notNull().default("system"),
+  mosaGroupLabel: text("mosa_group_label").notNull().default("Gastos de Mozi"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 });

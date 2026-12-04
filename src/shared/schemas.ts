@@ -121,6 +121,7 @@ export const settingsSchema = z.object({
   timezone: z.string().trim().min(3).max(64),
   theme: z.enum(["light", "dark", "system"]),
   profileName: z.string().trim().min(2).max(80).optional(),
+  mosaGroupLabel: z.string().trim().min(2).max(50).optional(),
 });
 
 // ==================== CONVITES, FAMÍLIA, PAINÉIS, APROVAÇÕES E CHAT ====================

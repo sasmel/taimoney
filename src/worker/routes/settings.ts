@@ -80,6 +80,7 @@ settingsRoutes.patch("/", async (c) => {
     .set({
       timezone: parsed.data.timezone,
       theme: parsed.data.theme,
+      ...(parsed.data.mosaGroupLabel ? { mosaGroupLabel: parsed.data.mosaGroupLabel } : {}),
       updatedAt: now,
     })
     .where(eq(financialSettings.userId, user.id));

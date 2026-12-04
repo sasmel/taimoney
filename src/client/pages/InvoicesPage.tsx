@@ -26,6 +26,7 @@ import {
   useInvalidateFinance,
   useInvoiceDetailQuery,
   useInvoicesQuery,
+  useSettingsQuery,
 } from "@/hooks/useAppQueries";
 import { apiFetch } from "@/lib/api";
 
@@ -46,6 +47,7 @@ export function InvoicesPage() {
   const [searchParams] = useSearchParams();
   const toast = useToast();
   const invalidate = useInvalidateFinance();
+  const { data: settingsData } = useSettingsQuery();
 
   const [cardFilter, setCardFilter] = useState("");
   const [scope, setScope] = useState<"month" | "all">("all");
@@ -400,7 +402,7 @@ export function InvoicesPage() {
                     </div>
                     <div>
                       <span className="text-[11px] font-semibold text-[var(--color-text-muted)]">
-                        Gastos de Mosa
+                        {settingsData?.settings?.mosaGroupLabel || "Gastos de Mozi"}
                       </span>
                       <p className="font-extrabold tabular-nums text-[var(--color-text)]">
                         {formatBRL(detail.groupTotals.mosa)}

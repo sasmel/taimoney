@@ -11,7 +11,7 @@ export interface SettingsResponse {
     isDisabled: boolean;
   };
   profile: { id: string; name: string; currency: string };
-  settings: { id: string; timezone: string; theme: "light" | "dark" | "system" };
+  settings: { id: string; timezone: string; theme: "light" | "dark" | "system"; mosaGroupLabel?: string };
   people: Array<{ id: string; name: string; groupType: "self" | "mosa" | "other"; isDefault: boolean }>;
   categories: Array<{ id: string; name: string; color: string; isDefault: boolean }>;
 }

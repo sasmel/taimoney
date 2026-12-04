@@ -24,9 +24,9 @@ const TIMEZONES = [
   { value: "America/Rio_Branco", label: "America/Rio_Branco (Acre)" },
 ];
 
-const GROUP_LABELS: Record<"self" | "mosa" | "other", string> = {
+const DEFAULT_GROUP_LABELS: Record<"self" | "mosa" | "other", string> = {
   self: "Meus gastos",
-  mosa: "Gastos de Mosa",
+  mosa: "Gastos de Mozi",
   other: "Outras pessoas",
 };
 
@@ -39,6 +39,7 @@ export function SettingsPage() {
   const { data } = useSettingsQuery();
 
   const [profileName, setProfileName] = useState("");
+  const [mosaGroupLabel, setMosaGroupLabel] = useState("Gastos de Mozi");
   const [timezone, setTimezone] = useState("America/Bahia");
   const [selectedTheme, setSelectedTheme] = useState<ThemeMode>(theme);
   const [saving, setSaving] = useState(false);
@@ -59,6 +60,9 @@ export function SettingsPage() {
     if (data?.profile) setProfileName(data.profile.name);
     if (data?.settings) {
       setTimezone(data.settings.timezone);
+      if (data.settings.mosaGroupLabel) {
+        setMosaGroupLabel(data.settings.mosaGroupLabel);
+      }
       if (
         data.settings.theme === "light" ||
         data.settings.theme === "dark" ||
@@ -79,6 +83,7 @@ export function SettingsPage() {
           timezone,
           theme: selectedTheme,
           profileName: profileName.trim() || undefined,
+          mosaGroupLabel: mosaGroupLabel.trim() || undefined,
         }),
       });
       setContextTimezone(timezone);
@@ -193,11 +198,17 @@ export function SettingsPage() {
         <CardHeader>
           <CardTitle>Preferências gerais</CardTitle>
         </CardHeader>
-        <form onSubmit={handleSavePrefs} className="grid gap-4 sm:grid-cols-3">
+        <form onSubmit={handleSavePrefs} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Input
             label="Nome do perfil financeiro"
             value={profileName}
             onChange={(e) => setProfileName(e.target.value)}
+          />
+          <Input
+            label="Nome do grupo do(a) parceiro(a)"
+            placeholder="Ex: Gastos de Mozi"
+            value={mosaGroupLabel}
+            onChange={(e) => setMosaGroupLabel(e.target.value)}
           />
           <Select label="Fuso horário" value={timezone} onChange={(e) => setTimezone(e.target.value)}>
             {TIMEZONES.map((tz) => (
@@ -216,7 +227,7 @@ export function SettingsPage() {
             <option value="dark">Escuro</option>
           </Select>
 
-          <div className="sm:col-span-3 flex justify-end">
+          <div className="sm:col-span-2 lg:col-span-4 flex justify-end">
             <Button type="submit" disabled={saving}>
               Salvar preferências
             </Button>
@@ -235,7 +246,7 @@ export function SettingsPage() {
 
         <form onSubmit={handleAddPerson} className="mb-4 grid gap-3 sm:grid-cols-3">
           <Input
-            placeholder="Nome (ex: Mosa, Mãe, Irmão)"
+            placeholder="Nome (ex: Mozi, Mãe, Irmão)"
             value={personName}
             onChange={(e) => setPersonName(e.target.value)}
           />
@@ -244,7 +255,7 @@ export function SettingsPage() {
             onChange={(e) => setPersonGroup(e.target.value as "self" | "mosa" | "other")}
           >
             <option value="self">Grupo: Meus gastos</option>
-            <option value="mosa">Grupo: Gastos de Mosa</option>
+            <option value="mosa">Grupo: {mosaGroupLabel || "Gastos de Mozi"}</option>
             <option value="other">Grupo: Outras pessoas</option>
           </Select>
           <Button type="submit" variant="secondary" disabled={saving}>
@@ -259,7 +270,9 @@ export function SettingsPage() {
               <div className="flex items-center gap-2">
                 <span className="font-bold text-[var(--color-text)]">{person.name}</span>
                 <Badge variant={person.groupType === "mosa" ? "pink" : "lime"}>
-                  {GROUP_LABELS[person.groupType]}
+                  {person.groupType === "mosa"
+                    ? mosaGroupLabel || DEFAULT_GROUP_LABELS.mosa
+                    : DEFAULT_GROUP_LABELS[person.groupType]}
                 </Badge>
               </div>
               <button

@@ -389,7 +389,7 @@ export function PixLoansPage() {
         <form onSubmit={handleSaveLoan} className="space-y-4">
           <Input
             label="Nome da pessoa"
-            placeholder="Ex: Mosa, João, Maria"
+            placeholder="Ex: Mozi, João, Maria"
             value={personName}
             onChange={(e) => setPersonName(e.target.value)}
             required

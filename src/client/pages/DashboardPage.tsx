@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/Card";
 import { useMonth } from "@/contexts/MonthContext";
 import { usePanel } from "@/contexts/PanelContext";
-import { useDashboardQuery } from "@/hooks/useAppQueries";
+import { useDashboardQuery, useSettingsQuery } from "@/hooks/useAppQueries";
 
 const INVOICE_STATUS_LABELS: Record<
   "open" | "closed" | "paid" | "overdue",
@@ -33,6 +33,7 @@ export function DashboardPage() {
   const { month } = useMonth();
   const { panel } = usePanel();
   const { data, isLoading, error } = useDashboardQuery(month, panel);
+  const { data: settingsData } = useSettingsQuery();
 
   if (isLoading) {
     return (
@@ -269,7 +270,9 @@ export function DashboardPage() {
               </span>
             </div>
             <div className="flex items-center justify-between rounded-xl bg-[var(--color-pink-soft)] px-3 py-1.5">
-              <span className="font-semibold text-[var(--color-text)]">Gastos de Mosa</span>
+              <span className="font-semibold text-[var(--color-text)]">
+                {settingsData?.settings?.mosaGroupLabel || "Gastos de Mozi"}
+              </span>
               <span className="font-bold tabular-nums text-[var(--color-text)]">
                 {formatBRL(creditByGroup.mosa)}
               </span>
