@@ -1,12 +1,16 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
   CalendarClock,
+  CheckCircle2,
   CreditCard,
   HandCoins,
   Layers,
   Plus,
+  RotateCcw,
   Users,
   Wallet,
 } from "lucide-react";
@@ -15,9 +19,15 @@ import { formatDateBR, formatMonthBR } from "@shared/finance/dates";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/Card";
+import { useToast } from "@/components/ui/Toast";
 import { useMonth } from "@/contexts/MonthContext";
 import { usePanel } from "@/contexts/PanelContext";
-import { useDashboardQuery, useSettingsQuery } from "@/hooks/useAppQueries";
+import {
+  useDashboardQuery,
+  useInvalidateFinance,
+  useSettingsQuery,
+} from "@/hooks/useAppQueries";
+import { apiFetch } from "@/lib/api";
 
 const INVOICE_STATUS_LABELS: Record<
   "open" | "closed" | "paid" | "overdue",
@@ -34,6 +44,35 @@ export function DashboardPage() {
   const { panel } = usePanel();
   const { data, isLoading, error } = useDashboardQuery(month, panel);
   const { data: settingsData } = useSettingsQuery();
+  const invalidate = useInvalidateFinance();
+  const toast = useToast();
+  const [settlingPersonId, setSettlingPersonId] = useState<string | null>(null);
+
+  const handleThirdPartySettlement = async (
+    personId: string,
+    personName: string,
+    status: "PENDING" | "PAID" | "ASSUMED",
+  ) => {
+    setSettlingPersonId(personId);
+    try {
+      await apiFetch(`/api/dashboard/third-party-settlement?panel=${panel}`, {
+        method: "POST",
+        body: JSON.stringify({ month, personId, status }),
+      });
+      if (status === "PAID") {
+        toast.success(`Cartão de ${personName} confirmado como pago!`);
+      } else if (status === "ASSUMED") {
+        toast.success(`Dívida de ${personName} assumida no seu saldo de ${formatMonthBR(month)}.`);
+      } else {
+        toast.success(`Conferência de ${personName} reaberta.`);
+      }
+      invalidate(["dashboard"]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao atualizar status.");
+    } finally {
+      setSettlingPersonId(null);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -58,6 +97,9 @@ export function DashboardPage() {
 
   const { summary, creditByGroup, nextInvoice, pendingLoansTotalCents, recentCash, recentCredit } =
     data;
+  const thirdPartySummary = data.thirdPartyCardSummary;
+  const thirdPartyByPerson = data.thirdPartyCardByPerson || [];
+  const thirdPartyPendingCents = thirdPartySummary?.pendingCents || 0;
   const isPositiveBalance = summary.projectedBalanceCents >= 0;
 
   const cashExpensesTotalCents = summary.debitCents + summary.pixExpenseCents;
@@ -94,18 +136,31 @@ export function DashboardPage() {
             <div className="inline-flex items-center gap-2 rounded-full border border-[#cfe35b] bg-[var(--color-secondary)] px-3 py-0.5 text-xs font-bold text-[#352630]">
               <span>Saldo disponível projetado · {formatMonthBR(month)}</span>
             </div>
-            <p
-              className={`font-display text-3xl tracking-tight tabular-nums sm:text-4xl ${
-                isPositiveBalance
-                  ? "text-[var(--color-text)]"
-                  : "text-[var(--color-danger)]"
-              }`}
-            >
-              {formatBRL(summary.projectedBalanceCents)}
-            </p>
+            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              <p
+                className={`font-display text-3xl tracking-tight tabular-nums sm:text-4xl ${
+                  isPositiveBalance
+                    ? "text-[var(--color-text)]"
+                    : "text-[var(--color-danger)]"
+                }`}
+              >
+                {formatBRL(summary.projectedBalanceCents)}
+              </p>
+              {thirdPartyPendingCents > 0 && (
+                <div
+                  className="inline-flex items-center gap-1.5 rounded-2xl border border-[var(--color-danger)]/35 bg-[var(--color-danger-soft)] px-3 py-1 text-xs font-extrabold tabular-nums text-[var(--color-danger)]"
+                  title="Compras no cartão em nome de outras pessoas ainda aguardando confirmação de pagamento"
+                >
+                  <span>- {formatBRL(thirdPartyPendingCents)}</span>
+                  <span className="font-semibold opacity-90">terceiros no cartão</span>
+                </div>
+              )}
+            </div>
             <p className="max-w-2xl text-xs font-medium text-[var(--color-text-muted)]">
               Considera receitas e devoluções do mês menos gastos em débito/Pix, valores
-              emprestados via Pix e faturas de cartão com vencimento em {formatMonthBR(month)}.
+              emprestados via Pix e suas parcelas de cartão com vencimento em{" "}
+              {formatMonthBR(month)}. Compras de terceiros no cartão só reduzem seu saldo se você
+              assumir a dívida.
             </p>
           </div>
 
@@ -130,6 +185,126 @@ export function DashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* Conferência de compras de terceiros no cartão (mês de vencimento) */}
+      {thirdPartyByPerson.length > 0 && (
+        <Card className="space-y-3 border-[var(--color-border)]">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Users className="h-4 w-4 text-[var(--color-primary)]" />
+              Cartão de terceiros em {formatMonthBR(month)}
+            </CardTitle>
+            {thirdPartyPendingCents > 0 ? (
+              <Badge variant="rose">Aguardando: {formatBRL(thirdPartyPendingCents)}</Badge>
+            ) : (
+              <Badge variant="lime">Tudo conferido</Badge>
+            )}
+          </CardHeader>
+
+          <p className="text-xs text-[var(--color-text-muted)]">
+            Esses valores não descontam automaticamente do seu saldo. Confirme quem já pagou no fim
+            do mês ou clique em <strong>Assumir dívida</strong> caso precise arcar com o valor.
+          </p>
+
+          <div className="divide-y divide-[var(--color-border)]">
+            {thirdPartyByPerson.map((person) => {
+              const isBusy = settlingPersonId === person.personId;
+              return (
+                <div
+                  key={person.personId}
+                  className="flex flex-col justify-between gap-2.5 py-3 first:pt-1 last:pb-0 sm:flex-row sm:items-center"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-[var(--color-text)]">
+                        {person.personName}
+                      </span>
+                      {person.status === "PENDING" && (
+                        <Badge variant="amber">Aguardando pagamento</Badge>
+                      )}
+                      {person.status === "PAID" && <Badge variant="lime">Pago</Badge>}
+                      {person.status === "ASSUMED" && (
+                        <Badge variant="rose">Dívida assumida</Badge>
+                      )}
+                      {person.status === "MIXED" && <Badge variant="slate">Parcial</Badge>}
+                    </div>
+                    <p className="text-xs text-[var(--color-text-muted)]">
+                      {person.itemCount} lançamento(s) com vencimento em {formatMonthBR(month)}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`mr-1 text-base font-extrabold tabular-nums ${
+                        person.status === "PAID"
+                          ? "text-[#4e610d] line-through opacity-75 dark:text-[#e4f482]"
+                          : "text-[var(--color-danger)]"
+                      }`}
+                    >
+                      {person.status === "PAID"
+                        ? formatBRL(person.totalCents)
+                        : `- ${formatBRL(person.totalCents)}`}
+                    </span>
+
+                    {data.canWriteDirectly && (
+                      <>
+                        {person.status !== "PAID" && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleThirdPartySettlement(person.personId, person.personName, "PAID")
+                            }
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Confirmar pago
+                          </Button>
+                        )}
+                        {person.status !== "ASSUMED" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleThirdPartySettlement(
+                                person.personId,
+                                person.personName,
+                                "ASSUMED",
+                              )
+                            }
+                          >
+                            <AlertTriangle className="h-3.5 w-3.5 text-[var(--color-danger)]" />
+                            Assumir dívida
+                          </Button>
+                        )}
+                        {person.status !== "PENDING" && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleThirdPartySettlement(
+                                person.personId,
+                                person.personName,
+                                "PENDING",
+                              )
+                            }
+                            title="Voltar para aguardando pagamento"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            Reabrir
+                          </Button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
 
       {/* Métricas Principais */}
       {hasAnyPrimaryMetric && (

@@ -15,13 +15,16 @@ import {
 } from "recharts";
 import { formatBRL } from "@shared/finance/currency";
 import { formatDateBR, formatMonthBR } from "@shared/finance/dates";
+import { PdfPreviewModal } from "@/components/PdfPreviewModal";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Select } from "@/components/ui/Select";
+import { useToast } from "@/components/ui/Toast";
 import { useMonth } from "@/contexts/MonthContext";
 import { usePanel } from "@/contexts/PanelContext";
 import { useReportsQuery } from "@/hooks/useAppQueries";
+import { createReportPdfAsset, type GeneratedPdfAsset } from "@/lib/pdf-generator";
 
 const BRAND_CHART_COLORS = [
   "#FF5097",
@@ -36,15 +39,31 @@ const BRAND_CHART_COLORS = [
 export function ReportsPage() {
   const { month } = useMonth();
   const { panel } = usePanel();
+  const toast = useToast();
   const [monthsWindow, setMonthsWindow] = useState(6);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewAsset, setPreviewAsset] = useState<GeneratedPdfAsset | null>(null);
   const { data, isLoading } = useReportsQuery(month, monthsWindow, panel);
 
   const handleDownloadCsv = () => {
     window.location.href = `/api/reports/export.csv?month=${encodeURIComponent(month)}&panel=${panel}`;
   };
 
-  const handlePrint = () => {
-    window.print();
+  const handlePrint = async () => {
+    if (!data) return;
+    setGeneratingPdf(true);
+    setPreviewOpen(true);
+    setPreviewAsset(null);
+    try {
+      const asset = await createReportPdfAsset(data, formatMonthBR(month));
+      setPreviewAsset(asset);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao gerar PDF do relatório.");
+      setPreviewOpen(false);
+    } finally {
+      setGeneratingPdf(false);
+    }
   };
 
   if (isLoading || !data) {
@@ -116,9 +135,9 @@ export function ReportsPage() {
             <Download className="h-4 w-4" />
             Exportar CSV
           </Button>
-          <Button onClick={handlePrint}>
+          <Button disabled={generatingPdf} onClick={() => void handlePrint()}>
             <Printer className="h-4 w-4" />
-            Imprimir / PDF
+            {generatingPdf ? "Gerando PDF..." : "Salvar / Compartilhar PDF"}
           </Button>
         </div>
       </div>
@@ -502,19 +521,151 @@ export function ReportsPage() {
         </Card>
       </div>
 
-      {/* Rodapé de marca registrada apenas no PDF / Impressão */}
-      <div className="print-only items-center justify-between border-t border-[#F0E5EB] pt-3 mt-6 text-[11px] text-[#796B74]">
-        <div className="flex items-center gap-2">
-          <img
-            src="/branding/taimoney-symbol.svg"
-            alt="Taimoney"
-            className="h-5 w-5 object-contain"
-          />
-          <span className="font-bold text-[#352630]">Taimoney®</span>
-          <span>— Controle Financeiro Pessoal</span>
+      <PdfPreviewModal
+        open={previewOpen}
+        onClose={() => {
+          setPreviewOpen(false);
+          setPreviewAsset(null);
+        }}
+        title={`Relatório Financeiro · ${formatMonthBR(month)}`}
+        asset={previewAsset}
+        loading={generatingPdf}
+      >
+        <div className="space-y-5 text-[#352630]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#FF5097] pb-4">
+            <div className="flex items-center gap-3">
+              <img
+                src="/branding/taimoney-logo-light.svg"
+                alt="Taimoney"
+                className="h-12 w-auto object-contain"
+              />
+              <div>
+                <p className="font-display text-xl text-[#352630]">Relatório Financeiro</p>
+                <p className="text-xs font-semibold text-[#796B74]">
+                  Referência: {formatMonthBR(month)}
+                </p>
+              </div>
+            </div>
+            <p className="text-xs font-bold text-[#352630]">Taimoney®</p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-2xl bg-[#F6FAD9] p-3">
+              <p className="text-[11px] font-bold text-[#796B74]">Receitas</p>
+              <p className="mt-1 text-base font-extrabold tabular-nums">
+                {formatBRL(data.summary.incomeCents)}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-[#FFF0F6] p-3">
+              <p className="text-[11px] font-bold text-[#796B74]">Débito ou Pix</p>
+              <p className="mt-1 text-base font-extrabold tabular-nums">
+                {formatBRL(data.summary.debitCents + data.summary.pixExpenseCents)}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-[#FFF0F6] p-3">
+              <p className="text-[11px] font-bold text-[#796B74]">Cartão no mês</p>
+              <p className="mt-1 text-base font-extrabold tabular-nums">
+                {formatBRL(data.summary.creditCardDueCents)}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-[#FFF0F6] p-3">
+              <p className="text-[11px] font-bold text-[#796B74]">Saldo projetado</p>
+              <p className="mt-1 text-base font-extrabold tabular-nums">
+                {formatBRL(data.summary.projectedBalanceCents)}
+              </p>
+            </div>
+          </div>
+
+          {(data.creditDebtsByPerson || []).length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-extrabold uppercase text-[#B80D57]">
+                Dívidas no cartão por responsável
+              </p>
+              {(data.creditDebtsByPerson || []).map((group) => (
+                <div key={group.personId} className="rounded-2xl border border-[#F0E5EB] p-3">
+                  <div className="flex items-center justify-between border-b border-[#F0E5EB] pb-1.5 text-xs font-extrabold">
+                    <span>{group.name}</span>
+                    <span className="tabular-nums text-[#B80D57]">
+                      {formatBRL(group.totalCents)}
+                    </span>
+                  </div>
+                  <ul className="divide-y divide-[#F0E5EB] pt-1 text-xs">
+                    {group.items.map((item) => (
+                      <li key={item.installmentId} className="flex justify-between gap-2 py-1">
+                        <span className="truncate">
+                          {item.description}
+                          {item.totalInstallments > 1
+                            ? ` (${item.installmentNumber}/${item.totalInstallments})`
+                            : ""}{" "}
+                          — {item.cardName}
+                        </span>
+                        <span className="shrink-0 font-bold tabular-nums">
+                          {formatBRL(item.amountCents)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {(data.pixLoansByPerson || []).length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-extrabold uppercase text-[#4e610d]">
+                Empréstimos de Pix por pessoa
+              </p>
+              {(data.pixLoansByPerson || []).map((group) => (
+                <div key={group.personName} className="rounded-2xl border border-[#cfe35b] bg-[#F6FAD9]/40 p-3">
+                  <div className="flex items-center justify-between border-b border-[#cfe35b]/60 pb-1.5 text-xs font-extrabold">
+                    <span>{group.personName}</span>
+                    <span className="tabular-nums text-[#4e610d]">
+                      Pendente: {formatBRL(group.totalPendingCents)}
+                    </span>
+                  </div>
+                  <ul className="divide-y divide-[#cfe35b]/40 pt-1 text-xs">
+                    {group.items.map((item) => (
+                      <li key={item.id} className="flex justify-between gap-2 py-1">
+                        <span className="truncate">
+                          {item.description} ({formatDateBR(item.transferDate)})
+                        </span>
+                        <span className="shrink-0 font-bold tabular-nums">
+                          {formatBRL(item.pendingCents)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {data.byCategory.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-extrabold uppercase text-[#796B74]">
+                Gastos por categoria
+              </p>
+              <ul className="divide-y divide-[#F0E5EB] text-xs">
+                {data.byCategory.map((cat) => (
+                  <li key={cat.categoryId} className="flex justify-between py-1.5">
+                    <span>{cat.name}</span>
+                    <span className="font-bold tabular-nums">{formatBRL(cat.totalCents)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between border-t border-[#F0E5EB] pt-3 text-[11px] text-[#796B74]">
+            <div className="flex items-center gap-2">
+              <img src="/branding/taimoney-symbol.svg" alt="Taimoney" className="h-5 w-5" />
+              <span className="font-bold text-[#352630]">Taimoney®</span>
+              <span>— Controle Financeiro Pessoal</span>
+            </div>
+            <span>Relatório de {formatMonthBR(month)}</span>
+          </div>
         </div>
-        <span>Relatório de {formatMonthBR(month)}</span>
-      </div>
+      </PdfPreviewModal>
     </div>
   );
 }

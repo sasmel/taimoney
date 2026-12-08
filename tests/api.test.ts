@@ -399,12 +399,46 @@ describe("Integração API Taimoney — Auth, Isolamento e Regras Financeiras", 
     expect(bankDetail.matches).toBe(true);
 
     // Dashboard de ABRIL antes de pagar a fatura:
-    // Receita (500000) + Recuperação Pix (20000) - Cartão vencendo (80000) = 440000
+    // Regra de terceiros no cartão: apenas meus gastos (40000) impactam diretamente o saldo;
+    // gastos de Mozi (25000) e Outras pessoas (15000) ficam pendentes ao lado (-40000).
+    // Receita (500000) + Recuperação Pix (20000) - Meu cartão vencendo (40000) = 480000
     const dashAprBeforePay = (await (
       await apiReq(env, "/api/dashboard?month=2027-04", { cookie })
-    ).json()) as { summary: { projectedBalanceCents: number; creditCardDueCents: number } };
-    expect(dashAprBeforePay.summary.creditCardDueCents).toBe(80000);
-    expect(dashAprBeforePay.summary.projectedBalanceCents).toBe(440000);
+    ).json()) as {
+      summary: { projectedBalanceCents: number; creditCardDueCents: number };
+      thirdPartyCardSummary: { pendingCents: number; paidCents: number; assumedCents: number };
+    };
+    expect(dashAprBeforePay.summary.creditCardDueCents).toBe(40000);
+    expect(dashAprBeforePay.summary.projectedBalanceCents).toBe(480000);
+    expect(dashAprBeforePay.thirdPartyCardSummary.pendingCents).toBe(40000);
+
+    // Confirma que Mozi pagou a parte dela (25000) -> sai do pendente sem reduzir meu saldo
+    const confirmMosaRes = await apiReq(env, "/api/dashboard/third-party-settlement", {
+      method: "POST",
+      cookie,
+      body: { month: "2027-04", personId: mosaPerson.id, status: "PAID" },
+    });
+    expect(confirmMosaRes.status).toBe(200);
+
+    // Assume a dívida da outra pessoa (15000) -> passa a descontar do meu saldo projetado
+    const assumeOtherRes = await apiReq(env, "/api/dashboard/third-party-settlement", {
+      method: "POST",
+      cookie,
+      body: { month: "2027-04", personId: otherPerson.id, status: "ASSUMED" },
+    });
+    expect(assumeOtherRes.status).toBe(200);
+
+    const dashAprAfterSettle = (await (
+      await apiReq(env, "/api/dashboard?month=2027-04", { cookie })
+    ).json()) as {
+      summary: { projectedBalanceCents: number; creditCardDueCents: number };
+      thirdPartyCardSummary: { pendingCents: number; paidCents: number; assumedCents: number };
+    };
+    expect(dashAprAfterSettle.thirdPartyCardSummary.pendingCents).toBe(0);
+    expect(dashAprAfterSettle.thirdPartyCardSummary.paidCents).toBe(25000);
+    expect(dashAprAfterSettle.thirdPartyCardSummary.assumedCents).toBe(15000);
+    expect(dashAprAfterSettle.summary.creditCardDueCents).toBe(55000);
+    expect(dashAprAfterSettle.summary.projectedBalanceCents).toBe(465000);
 
     // Marca fatura de ABRIL como paga
     const payRes = await apiReq(env, `/api/invoices/${aprilInv.id}/pay`, {
@@ -414,11 +448,11 @@ describe("Integração API Taimoney — Auth, Isolamento e Regras Financeiras", 
     });
     expect(payRes.status).toBe(200);
 
-    // Dashboard de ABRIL após pagar a fatura deve manter exatamente 440000 (NÃO duplica!)
+    // Dashboard de ABRIL após pagar a fatura deve manter exatamente 465000 (NÃO duplica!)
     const dashAprAfterPay = (await (
       await apiReq(env, "/api/dashboard?month=2027-04", { cookie })
     ).json()) as { summary: { projectedBalanceCents: number; creditCardDueCents: number } };
-    expect(dashAprAfterPay.summary.projectedBalanceCents).toBe(440000);
+    expect(dashAprAfterPay.summary.projectedBalanceCents).toBe(465000);
 
     // 8. Exportação CSV e LGPD JSON funcionam
     const csvRes = await apiReq(env, "/api/reports/export.csv?month=2027-04", { cookie });

@@ -535,6 +535,8 @@ export const installments = sqliteTable(
     isManualInvoiceOverride: integer("is_manual_invoice_override", { mode: "boolean" })
       .notNull()
       .default(false),
+    thirdPartyStatus: text("third_party_status").notNull().default("PENDING"), // 'PENDING' | 'PAID' | 'ASSUMED'
+    thirdPartyResolvedAt: text("third_party_resolved_at"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },

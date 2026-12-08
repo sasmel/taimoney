@@ -144,18 +144,105 @@ dashboardRoutes.get("/", async (c) => {
           .all()
       : [];
 
+  const personMap = new Map(memberPeople.map((p) => [p.id, p]));
+  const categoryMap = new Map(memberCategories.map((cat) => [cat.id, cat]));
+
+  const creditByGroup = { self: 0, mosa: 0, other: 0 };
+  const ownAndAssumedInstallmentsCents: number[] = [];
+  let thirdPartyPendingCents = 0;
+  let thirdPartyPaidCents = 0;
+  let thirdPartyAssumedCents = 0;
+
+  const thirdPartyByPersonMap = new Map<
+    string,
+    {
+      personId: string;
+      personName: string;
+      totalCents: number;
+      pendingCents: number;
+      paidCents: number;
+      assumedCents: number;
+      itemCount: number;
+    }
+  >();
+
+  for (const inst of creditMonthInstallments) {
+    const purchase = purchaseMap.get(inst.purchaseId);
+    const person = purchase ? personMap.get(purchase.personId) : undefined;
+    const group = person?.groupType;
+
+    if (group === "mosa") {
+      creditByGroup.mosa += inst.amountCents;
+    } else if (group === "other") {
+      creditByGroup.other += inst.amountCents;
+    } else {
+      creditByGroup.self += inst.amountCents;
+    }
+
+    const isThirdParty = Boolean(person && group !== "self");
+    if (!isThirdParty) {
+      ownAndAssumedInstallmentsCents.push(inst.amountCents);
+      continue;
+    }
+
+    const status = inst.thirdPartyStatus || "PENDING";
+    if (status === "ASSUMED") {
+      ownAndAssumedInstallmentsCents.push(inst.amountCents);
+      thirdPartyAssumedCents += inst.amountCents;
+    } else if (status === "PAID") {
+      thirdPartyPaidCents += inst.amountCents;
+    } else {
+      thirdPartyPendingCents += inst.amountCents;
+    }
+
+    if (person) {
+      const existing = thirdPartyByPersonMap.get(person.id) || {
+        personId: person.id,
+        personName: person.name,
+        totalCents: 0,
+        pendingCents: 0,
+        paidCents: 0,
+        assumedCents: 0,
+        itemCount: 0,
+      };
+      existing.totalCents += inst.amountCents;
+      existing.itemCount += 1;
+      if (status === "ASSUMED") existing.assumedCents += inst.amountCents;
+      else if (status === "PAID") existing.paidCents += inst.amountCents;
+      else existing.pendingCents += inst.amountCents;
+      thirdPartyByPersonMap.set(person.id, existing);
+    }
+  }
+
+  const thirdPartyCardByPerson = Array.from(thirdPartyByPersonMap.values())
+    .map((entry) => {
+      let status: "PENDING" | "PAID" | "ASSUMED" | "MIXED" = "MIXED";
+      if (entry.pendingCents === entry.totalCents) status = "PENDING";
+      else if (entry.paidCents === entry.totalCents) status = "PAID";
+      else if (entry.assumedCents === entry.totalCents) status = "ASSUMED";
+      return { ...entry, status };
+    })
+    .sort((a, b) => b.pendingCents - a.pendingCents || b.totalCents - a.totalCents);
+
   const summary = calculateMonthlySummary({
     incomesCents: regularMonthIncomes.map((i) => i.amountCents),
     cashExpenses: monthCashExpenses.map((e) => ({
       amountCents: e.amountCents,
       paymentMethod: e.paymentMethod === "pix" ? "pix" : "debit",
     })),
-    creditInstallmentsDueInMonthCents: creditMonthInstallments.map((i) => i.amountCents),
+    creditInstallmentsDueInMonthCents: ownAndAssumedInstallmentsCents,
     invoiceAdjustmentsDueInMonthCents: monthAdjustments.map((a) => a.amountCents),
     pixLoansOutInMonthCents: monthPixLoans.map((l) => l.amountCents),
     pixLoanRecoveriesInMonthCents: monthLoanRepayments.map((r) => r.amountCents),
     futureInstallmentsCents: creditFutureInstallments.map((f) => f.amountCents),
   });
+
+  const thirdPartyCardSummary = {
+    pendingCents: thirdPartyPendingCents,
+    paidCents: thirdPartyPaidCents,
+    assumedCents: thirdPartyAssumedCents,
+    totalCents: thirdPartyPendingCents + thirdPartyPaidCents + thirdPartyAssumedCents,
+  };
 
   const vrIncomeCents = vrMonthIncomes.reduce((s, i) => s + i.amountCents, 0);
   const vrSpentCents = scopedPurchases
@@ -167,23 +254,6 @@ dashboardRoutes.get("/", async (c) => {
     balanceCents: vrIncomeCents - vrSpentCents,
     hasVr: vrCardIds.size > 0 || vrIncomeCents > 0 || vrSpentCents > 0,
   };
-
-  const personMap = new Map(memberPeople.map((p) => [p.id, p]));
-  const categoryMap = new Map(memberCategories.map((cat) => [cat.id, cat]));
-
-  const creditByGroup = { self: 0, mosa: 0, other: 0 };
-  for (const inst of creditMonthInstallments) {
-    const purchase = purchaseMap.get(inst.purchaseId);
-    const person = purchase ? personMap.get(purchase.personId) : undefined;
-    const group = person?.groupType;
-    if (group === "mosa") {
-      creditByGroup.mosa += inst.amountCents;
-    } else if (group === "other") {
-      creditByGroup.other += inst.amountCents;
-    } else {
-      creditByGroup.self += inst.amountCents;
-    }
-  }
 
   let nextInvoice = null;
   const creditUnpaidInvoices = unpaidInvoices.filter((inv) => !vrCardIds.has(inv.cardId));
@@ -273,10 +343,87 @@ dashboardRoutes.get("/", async (c) => {
     today,
     summary,
     vrSummary,
+    thirdPartyCardSummary,
+    thirdPartyCardByPerson,
     creditByGroup,
     nextInvoice,
     pendingLoansTotalCents,
     recentCash,
     recentCredit,
   });
+});
+
+dashboardRoutes.post("/third-party-settlement", async (c) => {
+  const panelRes = await parseAndResolvePanel(c, { requireWrite: true });
+  if (!panelRes.ok) return panelRes.response;
+  const ctx = panelRes.ctx;
+
+  if (!ctx.canWriteDirectly) {
+    return c.json(
+      { error: "A conferência de cartão de terceiros só pode ser feita no seu próprio painel." },
+      403,
+    );
+  }
+
+  const body = (await c.req.json().catch(() => null)) as {
+    month?: string;
+    personId?: string;
+    status?: string;
+  } | null;
+
+  const parsedMonth = yearMonthSchema.safeParse(body?.month);
+  if (!parsedMonth.success || !body?.personId) {
+    return c.json({ error: "Mês e pessoa são obrigatórios." }, 400);
+  }
+  const status = body.status;
+  if (status !== "PENDING" && status !== "PAID" && status !== "ASSUMED") {
+    return c.json({ error: "Status inválido. Use PENDING, PAID ou ASSUMED." }, 400);
+  }
+
+  const db = c.get("db");
+  const month = parsedMonth.data;
+
+  const personPurchases = await db
+    .select({ id: creditPurchases.id })
+    .from(creditPurchases)
+    .where(and(buildScopeFilter(creditPurchases, ctx), eq(creditPurchases.personId, body.personId)))
+    .all();
+
+  const purchaseIds = personPurchases.map((p) => p.id);
+  if (purchaseIds.length === 0) {
+    return c.json({ updatedCount: 0 });
+  }
+
+  const targetInsts = await db
+    .select({ id: installments.id })
+    .from(installments)
+    .where(
+      and(
+        buildScopeFilter(installments, ctx),
+        eq(installments.dueMonth, month),
+        inArray(installments.purchaseId, purchaseIds),
+      ),
+    )
+    .all();
+
+  if (targetInsts.length === 0) {
+    return c.json({ updatedCount: 0 });
+  }
+
+  const now = new Date().toISOString();
+  await db
+    .update(installments)
+    .set({
+      thirdPartyStatus: status,
+      thirdPartyResolvedAt: status === "PENDING" ? null : now,
+      updatedAt: now,
+    })
+    .where(
+      inArray(
+        installments.id,
+        targetInsts.map((i) => i.id),
+      ),
+    );
+
+  return c.json({ updatedCount: targetInsts.length, status });
 });

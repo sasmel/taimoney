@@ -19,6 +19,7 @@ import { IncomesPage } from "@/pages/IncomesPage";
 import { InvoicesPage } from "@/pages/InvoicesPage";
 import { NotificationsPage } from "@/pages/NotificationsPage";
 import { PixLoansPage } from "@/pages/PixLoansPage";
+import { PublicPixPayPage } from "@/pages/PublicPixPayPage";
 import { ReportsPage } from "@/pages/ReportsPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { AcceptInvitePage } from "@/pages/auth/AcceptInvitePage";
@@ -102,6 +103,7 @@ export function App() {
                   <Route path="/recuperar-senha" element={<ForgotPasswordPage />} />
                   <Route path="/redefinir-senha" element={<ResetPasswordPage />} />
                   <Route path="/privacidade" element={<PrivacyPage />} />
+                  <Route path="/pagar" element={<PublicPixPayPage />} />
 
                   <Route
                     element={
