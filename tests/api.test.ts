@@ -629,4 +629,245 @@ describe("Integração API Taimoney — Auth, Isolamento e Regras Financeiras", 
     const afterDel = await apiReq(env, "/api/dashboard?month=2027-03", { cookie });
     expect(afterDel.status).toBe(401);
   });
+
+  it("cria despesas recorrentes em múltiplos meses e cadastra cartão tipo VR", async () => {
+    const cookie = await registerAndGetCookie(
+      env,
+      "Marina",
+      "marina@taimoney.test",
+      "SenhaForte123",
+    );
+    const settings = (await (
+      await apiReq(env, "/api/settings", { cookie })
+    ).json()) as {
+      categories: Array<{ id: string }>;
+      people: Array<{ id: string }>;
+    };
+
+    const recRes = await apiReq(env, "/api/cash-expenses", {
+      method: "POST",
+      cookie,
+      body: {
+        description: "Aluguel Fixo",
+        categoryId: settings.categories[0].id,
+        amountCents: 180000,
+        purchaseDate: "2027-01-31",
+        paymentMethod: "pix",
+        isRecurring: true,
+        recurrenceMonths: 3,
+      },
+    });
+    expect(recRes.status).toBe(201);
+    const recJson = (await recRes.json()) as {
+      items: Array<{ purchaseMonth: string; purchaseDate: string; isRecurring: boolean }>;
+    };
+    expect(recJson.items).toHaveLength(3);
+    expect(recJson.items.map((i) => i.purchaseMonth)).toEqual(["2027-01", "2027-02", "2027-03"]);
+    expect(recJson.items[1].purchaseDate).toBe("2027-02-28");
+    expect(recJson.items.every((i) => i.isRecurring)).toBe(true);
+
+    const vrRes = await apiReq(env, "/api/cards", {
+      method: "POST",
+      cookie,
+      body: {
+        name: "Alelo Refeição",
+        bankName: "Alelo",
+        identifier: "VR 9090",
+        cardType: "vr",
+        rechargeDay: 15,
+        limitCents: 120000,
+      },
+    });
+    expect(vrRes.status).toBe(201);
+    const vrJson = (await vrRes.json()) as {
+      item: { id: string; cardType: string; name: string; rechargeDay: number | null };
+    };
+    expect(vrJson.item.cardType).toBe("vr");
+    expect(vrJson.item.name).toBe("Alelo Refeição");
+    expect(vrJson.item.rechargeDay).toBe(15);
+
+    // Receita regular (R$ 5.000) + Receita somente VR (R$ 1.000) + Compra no VR (R$ 250)
+    await apiReq(env, "/api/incomes", {
+      method: "POST",
+      cookie,
+      body: {
+        description: "Salário Marina",
+        amountCents: 500000,
+        receivedDate: "2027-04-05",
+        referenceMonth: "2027-04",
+        incomeType: "regular",
+      },
+    });
+    await apiReq(env, "/api/incomes", {
+      method: "POST",
+      cookie,
+      body: {
+        description: "Recarga VR",
+        amountCents: 100000,
+        receivedDate: "2027-04-15",
+        referenceMonth: "2027-04",
+        incomeType: "vr",
+      },
+    });
+    const vrPurchaseRes = await apiReq(env, "/api/credit-purchases", {
+      method: "POST",
+      cookie,
+      body: {
+        description: "Almoço Restaurante",
+        totalAmountCents: 25000,
+        purchaseDate: "2027-04-16",
+        cardId: vrJson.item.id,
+        categoryId: settings.categories[0].id,
+        personId: settings.people[0].id,
+        installmentCount: 3, // deve ser forçado para 1x por ser VR pré-pago
+      },
+    });
+    expect(vrPurchaseRes.status).toBe(201);
+
+    const dashVr = (await (
+      await apiReq(env, "/api/dashboard?month=2027-04", { cookie })
+    ).json()) as {
+      summary: { incomeCents: number; creditCardDueCents: number; projectedBalanceCents: number };
+      vrSummary: { incomeCents: number; spentCents: number; balanceCents: number; hasVr: boolean };
+    };
+    expect(dashVr.summary.incomeCents).toBe(500000);
+    expect(dashVr.summary.creditCardDueCents).toBe(0);
+    expect(dashVr.summary.projectedBalanceCents).toBe(500000);
+    expect(dashVr.vrSummary).toEqual({
+      incomeCents: 100000,
+      spentCents: 25000,
+      balanceCents: 75000,
+      hasVr: true,
+    });
+
+    // VR não aparece como fatura de cartão de crédito
+    const invVr = (await (
+      await apiReq(env, "/api/invoices?dueMonth=2027-04", { cookie })
+    ).json()) as { items: unknown[] };
+    expect(invVr.items).toHaveLength(0);
+  });
+
+  it("cadastra chave Pix, gera cobrança com 3 modalidades combinadas como receita pendente e confirma recebimento", async () => {
+    const cookie = await registerAndGetCookie(
+      env,
+      "Lucas",
+      "lucas@taimoney.test",
+      "SenhaForte123",
+    );
+    const settings = (await (
+      await apiReq(env, "/api/settings", { cookie })
+    ).json()) as {
+      categories: Array<{ id: string }>;
+      people: Array<{ id: string; groupType: string; name: string }>;
+    };
+    const mozi = settings.people.find((p) => p.groupType === "mosa")!;
+
+    // Cartão + compra de Mozi vencendo em 2027-06
+    const cardRes = await apiReq(env, "/api/cards", {
+      method: "POST",
+      cookie,
+      body: {
+        name: "Inter",
+        bankName: "Inter",
+        identifier: "8888",
+        closingDay: 25,
+        dueDay: 5,
+      },
+    });
+    const cardId = ((await cardRes.json()) as { item: { id: string } }).item.id;
+
+    await apiReq(env, "/api/credit-purchases", {
+      method: "POST",
+      cookie,
+      body: {
+        description: "Supermercado Mozi",
+        totalAmountCents: 20000,
+        purchaseDate: "2027-05-10",
+        cardId,
+        categoryId: settings.categories[0].id,
+        personId: mozi.id,
+        installmentCount: 1,
+      },
+    });
+
+    // Empréstimo Pix para Mozi
+    await apiReq(env, "/api/pix-loans", {
+      method: "POST",
+      cookie,
+      body: {
+        personName: "Mozi",
+        amountCents: 15000,
+        transferDate: "2027-05-12",
+        description: "Uber e lanche",
+      },
+    });
+
+    // Configura Pix de recebimento
+    const pixCfgRes = await apiReq(env, "/api/billings/pix-config", {
+      method: "PATCH",
+      cookie,
+      body: {
+        pixKey: "lucas@pix.com.br",
+        pixReceiverName: "Lucas Silva",
+        pixBankName: "Nubank",
+      },
+    });
+    expect(pixCfgRes.status).toBe(200);
+
+    const billingLoad = (await (
+      await apiReq(env, "/api/billings?month=2027-06", { cookie })
+    ).json()) as {
+      cardDebtsByPerson: Array<{ name: string; totalCents: number }>;
+      pixLoansByPerson: Array<{ personName: string; totalPendingCents: number }>;
+    };
+    expect(billingLoad.cardDebtsByPerson[0].totalCents).toBe(20000);
+    expect(billingLoad.pixLoansByPerson[0].totalPendingCents).toBe(15000);
+
+    // Gera cobrança combinando cartão + empréstimo Pix + cobrança pontual
+    const createBilling = await apiReq(env, "/api/billings", {
+      method: "POST",
+      cookie,
+      body: {
+        personName: "Mozi",
+        referenceMonth: "2027-06",
+        items: [
+          { modality: "card", description: "Supermercado Mozi", amountCents: 20000 },
+          { modality: "pix_loan", description: "Uber e lanche", amountCents: 15000 },
+          { modality: "one_off", description: "Racha streaming", amountCents: 5000 },
+        ],
+      },
+    });
+    expect(createBilling.status).toBe(201);
+    const created = ((await createBilling.json()) as {
+      item: { id: string; status: string; totalAmountCents: number; pixKey: string };
+    }).item;
+    expect(created.status).toBe("PENDING");
+    expect(created.totalAmountCents).toBe(40000);
+    expect(created.pixKey).toBe("lucas@pix.com.br");
+
+    // Enquanto PENDING, não entra nas receitas confirmadas
+    const incomesBefore = (await (
+      await apiReq(env, "/api/incomes?month=2027-06", { cookie })
+    ).json()) as { items: unknown[] };
+    expect(incomesBefore.items).toHaveLength(0);
+
+    // Confirma recebimento -> vira receita automaticamente e bloqueia confirmação duplicada (409)
+    const confirmRes = await apiReq(env, `/api/billings/${created.id}/confirm`, {
+      method: "POST",
+      cookie,
+    });
+    expect(confirmRes.status).toBe(200);
+
+    const duplicateConfirm = await apiReq(env, `/api/billings/${created.id}/confirm`, {
+      method: "POST",
+      cookie,
+    });
+    expect(duplicateConfirm.status).toBe(409);
+
+    const incomesAfter = (await (
+      await apiReq(env, "/api/incomes?month=2027-06", { cookie })
+    ).json()) as { items: Array<{ amountCents: number; description: string }> };
+    expect(incomesAfter.items).toHaveLength(1);
+    expect(incomesAfter.items[0].amountCents).toBe(40000);
+  });
 });

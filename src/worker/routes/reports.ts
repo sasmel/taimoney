@@ -272,12 +272,129 @@ reportsRoutes.get("/", async (c) => {
       };
     });
 
+  const vrCardIds = new Set(cards.filter((c) => c.cardType === "vr").map((c) => c.id));
+  const debtsByPersonMap = new Map<
+    string,
+    {
+      personId: string;
+      name: string;
+      groupType: string;
+      totalCents: number;
+      items: Array<{
+        installmentId: string;
+        description: string;
+        amountCents: number;
+        installmentNumber: number;
+        totalInstallments: number;
+        cardName: string;
+        purchaseDate: string;
+        dueDate: string;
+      }>;
+    }
+  >();
+
+  for (const inst of monthInsts) {
+    const purchase = purchaseMap.get(inst.purchaseId);
+    if (!purchase || vrCardIds.has(purchase.cardId)) continue;
+    const person = personMap.get(purchase.personId);
+    if (!person || person.groupType === "self") continue;
+
+    const entry = debtsByPersonMap.get(person.id) || {
+      personId: person.id,
+      name: person.name,
+      groupType: person.groupType,
+      totalCents: 0,
+      items: [],
+    };
+    entry.totalCents += inst.amountCents;
+    entry.items.push({
+      installmentId: inst.id,
+      description: purchase.description,
+      amountCents: inst.amountCents,
+      installmentNumber: inst.installmentNumber,
+      totalInstallments: inst.totalInstallments,
+      cardName: cardMap.get(purchase.cardId)?.name || "Cartão",
+      purchaseDate: purchase.purchaseDate,
+      dueDate: inst.dueDate,
+    });
+    debtsByPersonMap.set(person.id, entry);
+  }
+
+  const creditDebtsByPerson = Array.from(debtsByPersonMap.values())
+    .map((group) => ({
+      ...group,
+      items: group.items.sort((a, b) => a.purchaseDate.localeCompare(b.purchaseDate)),
+    }))
+    .sort((a, b) => b.totalCents - a.totalCents);
+
+  const repaidByLoanId = new Map<string, number>();
+  for (const rep of allRepayments) {
+    repaidByLoanId.set(rep.loanId, (repaidByLoanId.get(rep.loanId) || 0) + rep.amountCents);
+  }
+
+  const loansByPersonMap = new Map<
+    string,
+    {
+      personName: string;
+      totalLentCents: number;
+      totalRepaidCents: number;
+      totalPendingCents: number;
+      items: Array<{
+        id: string;
+        description: string;
+        amountCents: number;
+        repaidCents: number;
+        pendingCents: number;
+        transferDate: string;
+        status: "pending" | "partial" | "repaid";
+      }>;
+    }
+  >();
+
+  for (const loan of allLoans) {
+    const key = loan.personName.trim().toLowerCase();
+    const repaidCents = repaidByLoanId.get(loan.id) || 0;
+    const pendingCents = Math.max(0, loan.amountCents - repaidCents);
+    const status: "pending" | "partial" | "repaid" =
+      pendingCents === 0 ? "repaid" : repaidCents > 0 ? "partial" : "pending";
+
+    const entry = loansByPersonMap.get(key) || {
+      personName: loan.personName.trim(),
+      totalLentCents: 0,
+      totalRepaidCents: 0,
+      totalPendingCents: 0,
+      items: [],
+    };
+    entry.totalLentCents += loan.amountCents;
+    entry.totalRepaidCents += repaidCents;
+    entry.totalPendingCents += pendingCents;
+    entry.items.push({
+      id: loan.id,
+      description: loan.description,
+      amountCents: loan.amountCents,
+      repaidCents,
+      pendingCents,
+      transferDate: loan.transferDate,
+      status,
+    });
+    loansByPersonMap.set(key, entry);
+  }
+
+  const pixLoansByPerson = Array.from(loansByPersonMap.values())
+    .map((group) => ({
+      ...group,
+      items: group.items.sort((a, b) => b.transferDate.localeCompare(a.transferDate)),
+    }))
+    .sort((a, b) => b.totalPendingCents - a.totalPendingCents || b.totalLentCents - a.totalLentCents);
+
   return c.json({
     panel: ctx.panel,
     month,
     summary,
     byCategory,
     creditByPerson,
+    creditDebtsByPerson,
+    pixLoansByPerson,
     monthlySeries,
     futureCommitments,
     monthInvoices,

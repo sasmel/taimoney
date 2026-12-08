@@ -453,12 +453,25 @@ describe("Modo Família, 3 Painéis, Isolamento, Aprovações e Chat (Recadinhos
     ).json()) as { summary: { incomeCents: number } };
     expect(partnerDashVisible.summary.incomeCents).toBe(300000);
 
-    // Receita conjunta no painel SHARED aparece para A e B, sem duplicar nos painéis individuais
-    await apiReq(env, "/api/incomes?panel=shared", {
+    // Painel Conjunto soma automaticamente receitas de A e B (e bloqueia lançamento separado no shared)
+    const blockedSharedWrite = await apiReq(env, "/api/incomes?panel=shared", {
       method: "POST",
       cookie: cookieA,
       body: {
-        description: "Renda Conjunta",
+        description: "Renda Conjunta Separada",
+        amountCents: 400000,
+        receivedDate: "2027-03-05",
+        referenceMonth: "2027-03",
+      },
+    });
+    expect(blockedSharedWrite.status).toBe(403);
+
+    // Alice lança sua receita pessoal -> painel Conjunto passa a somar Alice (400000) + Beto (300000) = 700000
+    await apiReq(env, "/api/incomes?panel=me", {
+      method: "POST",
+      cookie: cookieA,
+      body: {
+        description: "Salário Alice",
         amountCents: 400000,
         receivedDate: "2027-03-05",
         referenceMonth: "2027-03",
@@ -475,9 +488,9 @@ describe("Modo Família, 3 Painéis, Isolamento, Aprovações e Chat (Recadinhos
       await apiReq(env, "/api/dashboard?month=2027-03&panel=me", { cookie: cookieA })
     ).json()) as { summary: { incomeCents: number } };
 
-    expect(dashSharedA.summary.incomeCents).toBe(400000);
-    expect(dashSharedB.summary.incomeCents).toBe(400000);
-    expect(dashMeA.summary.incomeCents).toBe(0);
+    expect(dashSharedA.summary.incomeCents).toBe(700000);
+    expect(dashSharedB.summary.incomeCents).toBe(700000);
+    expect(dashMeA.summary.incomeCents).toBe(400000);
   });
 
   it("garante isolamento total entre Família 1 (A+B), Família 2 (C+D) e Individual (E) + fluxo completo de aprovações + chat", async () => {

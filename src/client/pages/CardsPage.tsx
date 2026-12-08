@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   CreditCard,
   Layers,
@@ -12,6 +13,8 @@ import {
 import { generateInstallmentPlan } from "@shared/finance/credit-card";
 import { formatBRL } from "@shared/finance/currency";
 import { formatDateBR, formatMonthBR, getTodayInTimezone } from "@shared/finance/dates";
+import { CategorySelect } from "@/components/CategorySelect";
+import { PersonSelect } from "@/components/PersonSelect";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -33,13 +36,19 @@ import {
   useSettingsQuery,
 } from "@/hooks/useAppQueries";
 import { apiFetch } from "@/lib/api";
+import { InvoicesPage } from "./InvoicesPage";
 
 export function CardsPage() {
   const { timezone } = useMonth();
   const { panel } = usePanel();
   const isPartnerPanel = panel === "partner";
+  const isSharedPanel = panel === "shared";
   const [searchParams, setSearchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState<"cards" | "invoices">(() =>
+    searchParams.get("aba") === "faturas" ? "invoices" : "cards",
+  );
   const toast = useToast();
+  const qc = useQueryClient();
   const invalidate = useInvalidateFinance();
 
   const { data: cardsData, isLoading: loadingCards } = useCardsQuery(panel);
@@ -69,9 +78,11 @@ export function CardsPage() {
   const [cardName, setCardName] = useState("");
   const [bankName, setBankName] = useState("");
   const [identifier, setIdentifier] = useState("");
+  const [cardType, setCardType] = useState<"credit" | "vr">("credit");
+  const [rechargeDay, setRechargeDay] = useState<string>("");
   const [limitCents, setLimitCents] = useState(0);
-  const [closingDay, setClosingDay] = useState(25);
-  const [dueDay, setDueDay] = useState(5);
+  const [closingDay, setClosingDay] = useState<string>("");
+  const [dueDay, setDueDay] = useState("5");
   const [isActive, setIsActive] = useState(true);
 
   // Modal de Compra
@@ -88,7 +99,7 @@ export function CardsPage() {
   const [pCardId, setPCardId] = useState("");
   const [pCategoryId, setPCategoryId] = useState("");
   const [pPersonId, setPPersonId] = useState("");
-  const [pInstallments, setPInstallments] = useState(1);
+  const [pInstallments, setPInstallments] = useState("1");
   const [pNotes, setPNotes] = useState("");
 
   const [saving, setSaving] = useState(false);
@@ -98,9 +109,11 @@ export function CardsPage() {
     setCardName("");
     setBankName("");
     setIdentifier("");
+    setCardType("credit");
+    setRechargeDay("");
     setLimitCents(0);
-    setClosingDay(25);
-    setDueDay(5);
+    setClosingDay("");
+    setDueDay("5");
     setIsActive(true);
     setCardModalOpen(true);
   };
@@ -110,9 +123,11 @@ export function CardsPage() {
     setCardName(card.name);
     setBankName(card.bankName);
     setIdentifier(card.identifier);
+    setCardType(card.cardType || "credit");
+    setRechargeDay(card.rechargeDay ? String(card.rechargeDay) : "");
     setLimitCents(card.limitCents || 0);
-    setClosingDay(card.closingDay);
-    setDueDay(card.dueDay);
+    setClosingDay(card.closingDay ? String(card.closingDay) : "");
+    setDueDay(String(card.dueDay));
     setIsActive(card.isActive);
     setCardModalOpen(true);
   };
@@ -131,7 +146,7 @@ export function CardsPage() {
     setPCardId((activeCards[0] || cards[0])?.id || "");
     setPCategoryId(categories[0]?.id || "");
     setPPersonId(people[0]?.id || "");
-    setPInstallments(1);
+    setPInstallments("1");
     setPNotes("");
     setPurchaseModalOpen(true);
   };
@@ -157,7 +172,7 @@ export function CardsPage() {
     setPCardId(p.cardId);
     setPCategoryId(p.categoryId);
     setPPersonId(p.personId);
-    setPInstallments(p.installmentCount);
+    setPInstallments(String(p.installmentCount));
     setPNotes(p.notes || "");
     setPurchaseModalOpen(true);
   };
@@ -170,7 +185,7 @@ export function CardsPage() {
       return generateInstallmentPlan({
         purchaseDate: pDate,
         totalAmountCents: pTotalCents,
-        installmentCount: Math.max(1, Math.min(48, pInstallments || 1)),
+        installmentCount: Math.max(1, Math.min(48, Number(pInstallments) || 1)),
         closingDay: selectedCardForPreview.closingDay,
         dueDay: selectedCardForPreview.dueDay,
       });
@@ -181,32 +196,60 @@ export function CardsPage() {
 
   const handleSaveCard = async (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedDueDay = Number(dueDay);
+    if (cardType === "credit" && (!dueDay || parsedDueDay < 1 || parsedDueDay > 31)) {
+      toast.error("Informe o dia de pagamento da fatura entre 1 e 31.");
+      return;
+    }
+    const parsedClosingDay = closingDay ? Number(closingDay) : null;
+    if (cardType === "credit" && parsedClosingDay !== null && (parsedClosingDay < 1 || parsedClosingDay > 31)) {
+      toast.error("Informe o dia de fechamento entre 1 e 31.");
+      return;
+    }
+    const parsedRechargeDay = rechargeDay ? Number(rechargeDay) : null;
+    if (cardType === "vr" && parsedRechargeDay !== null && (parsedRechargeDay < 1 || parsedRechargeDay > 31)) {
+      toast.error("Informe o dia da recarga entre 1 e 31.");
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
-        name: cardName,
-        bankName,
-        identifier,
+        name: cardName.trim() || bankName.trim(),
+        bankName: bankName.trim(),
+        identifier: identifier.trim(),
+        cardType,
+        rechargeDay: cardType === "vr" ? parsedRechargeDay : null,
         limitCents: limitCents > 0 ? limitCents : null,
-        closingDay,
-        dueDay,
+        closingDay: cardType === "vr" ? 31 : parsedClosingDay,
+        dueDay: cardType === "vr" ? 1 : parsedDueDay,
         isActive,
       };
       if (editingCard) {
-        await apiFetch(`/api/cards/${editingCard.id}?panel=${panel}`, {
-          method: "PUT",
-          body: JSON.stringify(payload),
-        });
+        const res = await apiFetch<{ item: CreditCardItem }>(
+          `/api/cards/${editingCard.id}?panel=${panel}`,
+          {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          },
+        );
+        qc.setQueriesData<{ items: CreditCardItem[] }>({ queryKey: ["cards"] }, (prev) =>
+          prev
+            ? { ...prev, items: prev.items.map((c) => (c.id === res.item.id ? res.item : c)) }
+            : prev,
+        );
         toast.success("Cartão atualizado e faturas em aberto recalculadas.");
       } else {
-        await apiFetch(`/api/cards?panel=${panel}`, {
+        const res = await apiFetch<{ item: CreditCardItem }>(`/api/cards?panel=${panel}`, {
           method: "POST",
           body: JSON.stringify(payload),
         });
+        qc.setQueriesData<{ items: CreditCardItem[] }>({ queryKey: ["cards"] }, (prev) =>
+          prev ? { ...prev, items: [...prev.items, res.item] } : prev,
+        );
         toast.success("Cartão cadastrado.");
       }
-      invalidate();
       setCardModalOpen(false);
+      invalidate(["cards", "invoices", "dashboard"]);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao salvar cartão.");
     } finally {
@@ -216,12 +259,16 @@ export function CardsPage() {
 
   const handleDeleteCard = async () => {
     if (!deleteCardTarget) return;
+    const removedCardId = deleteCardTarget.id;
     setSaving(true);
     try {
-      await apiFetch(`/api/cards/${deleteCardTarget.id}?panel=${panel}`, { method: "DELETE" });
-      toast.success("Cartão excluído.");
-      invalidate();
+      await apiFetch(`/api/cards/${removedCardId}?panel=${panel}`, { method: "DELETE" });
+      qc.setQueriesData<{ items: CreditCardItem[] }>({ queryKey: ["cards"] }, (prev) =>
+        prev ? { ...prev, items: prev.items.filter((c) => c.id !== removedCardId) } : prev,
+      );
       setDeleteCardTarget(null);
+      toast.success("Cartão excluído.");
+      invalidate(["cards", "credit-purchases", "invoices", "dashboard"]);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao excluir cartão.");
     } finally {
@@ -235,6 +282,12 @@ export function CardsPage() {
       toast.error("Informe um valor total maior que zero.");
       return;
     }
+    const isVrPurchase = selectedCardForPreview?.cardType === "vr";
+    const parsedInstallments = isVrPurchase ? 1 : Number(pInstallments);
+    if (!isVrPurchase && (!pInstallments || parsedInstallments < 1 || parsedInstallments > 48)) {
+      toast.error("Informe a quantidade de parcelas entre 1 e 48.");
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -244,7 +297,7 @@ export function CardsPage() {
         cardId: pCardId,
         categoryId: pCategoryId,
         personId: pPersonId,
-        installmentCount: pInstallments,
+        installmentCount: parsedInstallments,
         notes: pNotes || null,
       };
       if (isPartnerPanel) {
@@ -258,20 +311,44 @@ export function CardsPage() {
         });
         toast.success("Solicitação de compra enviada para aprovação do parceiro!");
       } else if (editingPurchase) {
-        await apiFetch(`/api/credit-purchases/${editingPurchase.id}?panel=${panel}`, {
-          method: "PUT",
-          body: JSON.stringify(payload),
-        });
+        const res = await apiFetch<{ item?: CreditPurchaseItem }>(
+          `/api/credit-purchases/${editingPurchase.id}?panel=${panel}`,
+          {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          },
+        );
+        if (res.item) {
+          qc.setQueriesData<{ items: CreditPurchaseItem[] }>(
+            { queryKey: ["credit-purchases"] },
+            (prev) =>
+              prev
+                ? {
+                    ...prev,
+                    items: prev.items.map((p) => (p.id === res.item!.id ? res.item! : p)),
+                  }
+                : prev,
+          );
+        }
         toast.success("Compra e parcelas atualizadas.");
       } else {
-        await apiFetch(`/api/credit-purchases?panel=${panel}`, {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
+        const res = await apiFetch<{ item?: CreditPurchaseItem }>(
+          `/api/credit-purchases?panel=${panel}`,
+          {
+            method: "POST",
+            body: JSON.stringify(payload),
+          },
+        );
+        if (res.item) {
+          qc.setQueriesData<{ items: CreditPurchaseItem[] }>(
+            { queryKey: ["credit-purchases"] },
+            (prev) => (prev ? { ...prev, items: [res.item!, ...prev.items] } : prev),
+          );
+        }
         toast.success("Compra registrada e parcelas vinculadas às faturas.");
       }
-      invalidate();
       setPurchaseModalOpen(false);
+      invalidate(["credit-purchases", "invoices", "dashboard"]);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao salvar compra.");
     } finally {
@@ -281,6 +358,7 @@ export function CardsPage() {
 
   const handleDeletePurchase = async () => {
     if (!deletePurchaseTarget) return;
+    const removedId = deletePurchaseTarget.id;
     setSaving(true);
     try {
       if (isPartnerPanel) {
@@ -288,7 +366,7 @@ export function CardsPage() {
           method: "POST",
           body: JSON.stringify({
             operationType: "DELETE_CREDIT_PURCHASE",
-            financialRecordId: deletePurchaseTarget.id,
+            financialRecordId: removedId,
             proposedData: {
               description: deletePurchaseTarget.description,
               totalAmountCents: deletePurchaseTarget.totalAmountCents,
@@ -297,13 +375,17 @@ export function CardsPage() {
         });
         toast.success("Solicitação de exclusão enviada para aprovação!");
       } else {
-        await apiFetch(`/api/credit-purchases/${deletePurchaseTarget.id}?panel=${panel}`, {
+        await apiFetch(`/api/credit-purchases/${removedId}?panel=${panel}`, {
           method: "DELETE",
         });
+        qc.setQueriesData<{ items: CreditPurchaseItem[] }>(
+          { queryKey: ["credit-purchases"] },
+          (prev) => (prev ? { ...prev, items: prev.items.filter((p) => p.id !== removedId) } : prev),
+        );
         toast.success("Compra e parcelas removidas.");
       }
-      invalidate();
       setDeletePurchaseTarget(null);
+      invalidate(["credit-purchases", "invoices", "dashboard"]);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao excluir compra.");
     } finally {
@@ -313,6 +395,35 @@ export function CardsPage() {
 
   return (
     <div className="space-y-6">
+      <div className="flex items-center gap-1.5 rounded-2xl bg-[var(--color-pink-soft)] p-1 w-fit">
+        <button
+          type="button"
+          onClick={() => setActiveTab("cards")}
+          className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+            activeTab === "cards"
+              ? "bg-[var(--color-primary)] text-[var(--color-primary-ink)] shadow-xs"
+              : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+          }`}
+        >
+          Cartões e Compras
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("invoices")}
+          className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+            activeTab === "invoices"
+              ? "bg-[var(--color-primary)] text-[var(--color-primary-ink)] shadow-xs"
+              : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+          }`}
+        >
+          Faturas
+        </button>
+      </div>
+
+      {activeTab === "invoices" ? (
+        <InvoicesPage />
+      ) : (
+      <>
       {/* Cabeçalho e Lista de Cartões */}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
@@ -325,18 +436,20 @@ export function CardsPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          {!isPartnerPanel && (
-            <Button variant="secondary" onClick={openCreateCard}>
-              <CreditCard className="h-4 w-4" />
-              Novo cartão
+        {!isSharedPanel && (
+          <div className="flex flex-wrap gap-2">
+            {!isPartnerPanel && (
+              <Button variant="secondary" onClick={openCreateCard}>
+                <CreditCard className="h-4 w-4" />
+                Novo cartão / VR
+              </Button>
+            )}
+            <Button onClick={openCreatePurchase}>
+              <Plus className="h-4 w-4" />
+              {isPartnerPanel ? "Solicitar compra no cartão" : "Nova compra no cartão"}
             </Button>
-          )}
-          <Button onClick={openCreatePurchase}>
-            <Plus className="h-4 w-4" />
-            {isPartnerPanel ? "Solicitar compra no cartão" : "Nova compra no cartão"}
-          </Button>
-        </div>
+          </div>
+        )}
       </div>
 
       {loadingCards ? (
@@ -359,50 +472,75 @@ export function CardsPage() {
             <Card key={card.id} className="flex flex-col justify-between gap-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-display text-lg text-[var(--color-text)]">{card.name}</h3>
+                    <Badge variant={card.cardType === "vr" ? "pink" : "navy"}>
+                      {card.cardType === "vr" ? "VR" : "Crédito"}
+                    </Badge>
                     <Badge variant={card.isActive ? "lime" : "slate"}>
                       {card.isActive ? "Ativo" : "Inativo"}
                     </Badge>
                   </div>
                   <p className="text-xs text-[var(--color-text-muted)]">
-                    {card.bankName} · {card.identifier}
+                    {card.bankName}
+                    {card.identifier ? ` · ${card.identifier}` : ""}
                   </p>
                 </div>
-                <div className="flex items-center gap-1">
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    onClick={() => openEditCard(card)}
-                    aria-label={`Editar cartão ${card.name}`}
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    onClick={() => setDeleteCardTarget(card)}
-                    aria-label={`Excluir cartão ${card.name}`}
-                  >
-                    <Trash2 className="h-4 w-4 text-[var(--color-danger)]" />
-                  </Button>
-                </div>
+                {!isSharedPanel && !isPartnerPanel && (
+                  <div className="flex items-center gap-1">
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      onClick={() => openEditCard(card)}
+                      aria-label={`Editar cartão ${card.name}`}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      onClick={() => setDeleteCardTarget(card)}
+                      aria-label={`Excluir cartão ${card.name}`}
+                    >
+                      <Trash2 className="h-4 w-4 text-[var(--color-danger)]" />
+                    </Button>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[var(--color-pink-soft)] p-3 text-xs">
-                <div>
-                  <span className="text-[var(--color-text-muted)]">Fechamento</span>
-                  <p className="font-extrabold text-[var(--color-text)]">
-                    Dia {card.closingDay}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-[var(--color-text-muted)]">Vencimento</span>
-                  <p className="font-extrabold text-[var(--color-text)]">Dia {card.dueDay}</p>
-                </div>
+                {card.cardType === "vr" ? (
+                  <>
+                    <div>
+                      <span className="text-[var(--color-text-muted)]">Modalidade</span>
+                      <p className="font-extrabold text-[var(--color-text)]">Pré-pago / Débito</p>
+                    </div>
+                    <div>
+                      <span className="text-[var(--color-text-muted)]">Recarga</span>
+                      <p className="font-extrabold text-[var(--color-text)]">
+                        {card.rechargeDay ? `Dia ${card.rechargeDay}` : "Variável"}
+                      </p>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <span className="text-[var(--color-text-muted)]">Fechamento</span>
+                      <p className="font-extrabold text-[var(--color-text)]">
+                        Dia {card.closingDay}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[var(--color-text-muted)]">Vencimento</span>
+                      <p className="font-extrabold text-[var(--color-text)]">Dia {card.dueDay}</p>
+                    </div>
+                  </>
+                )}
                 {card.limitCents && (
                   <div className="col-span-2 border-t border-[var(--color-border)] pt-1.5">
-                    <span className="text-[var(--color-text-muted)]">Limite: </span>
+                    <span className="text-[var(--color-text-muted)]">
+                      {card.cardType === "vr" ? "Crédito mensal estimado: " : "Limite: "}
+                    </span>
                     <strong className="tabular-nums text-[var(--color-text)]">
                       {formatBRL(card.limitCents)}
                     </strong>
@@ -581,59 +719,84 @@ export function CardsPage() {
       <Dialog
         open={cardModalOpen}
         onClose={() => setCardModalOpen(false)}
-        title={editingCard ? "Editar cartão de crédito" : "Novo cartão de crédito"}
-        description="Informe apenas nome, banco e uma identificação curta (ex: final 1234). Nunca insira número completo ou CVV."
+        title={editingCard ? "Editar cartão / VR" : "Novo cartão ou VR"}
+        description="Informe apenas nome, instituição e uma identificação curta (ex: final 1234). Nunca insira número completo ou CVV."
       >
         <form onSubmit={handleSaveCard} className="space-y-4">
-          <Input
-            label="Nome do cartão"
-            placeholder="Ex: Nubank Principal, Itaú Black"
-            value={cardName}
-            onChange={(e) => setCardName(e.target.value)}
-            required
-          />
           <div className="grid gap-3 sm:grid-cols-2">
             <Input
               label="Banco ou instituição"
-              placeholder="Ex: Nubank, Itaú, Inter"
+              placeholder={cardType === "vr" ? "Ex: Alelo, Flash, Sodexo" : "Ex: Nubank, Itaú, Inter"}
               value={bankName}
               onChange={(e) => setBankName(e.target.value)}
               required
             />
+            <Select
+              label="Tipo de cartão"
+              value={cardType}
+              onChange={(e) => setCardType(e.target.value as "credit" | "vr")}
+            >
+              <option value="credit">Cartão de Crédito</option>
+              <option value="vr">VR (Vale-Refeição / Alimentação)</option>
+            </Select>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
             <Input
-              label="Identificação"
+              label="Nome do cartão (opcional)"
+              placeholder="Se vazio, usa o nome do banco"
+              value={cardName}
+              onChange={(e) => setCardName(e.target.value)}
+            />
+            <Input
+              label="Final / Identificação (opcional)"
               placeholder="Ex: Final 4321"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              required
             />
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Input
-              label="Dia de fechamento"
-              type="number"
-              min={1}
-              max={31}
-              value={closingDay}
-              onChange={(e) => setClosingDay(Number(e.target.value))}
-              required
-            />
-            <Input
-              label="Dia de vencimento"
-              type="number"
-              min={1}
-              max={31}
-              value={dueDay}
-              onChange={(e) => setDueDay(Number(e.target.value))}
-              required
-            />
-            <CurrencyInput
-              label="Limite (opcional)"
-              valueCents={limitCents}
-              onChangeCents={setLimitCents}
-            />
-          </div>
+          {cardType === "vr" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Input
+                label="Dia da recarga (opcional)"
+                type="text"
+                inputMode="numeric"
+                placeholder="Ex: 1 ou 15"
+                value={rechargeDay}
+                onChange={(e) => setRechargeDay(e.target.value.replace(/\D/g, ""))}
+              />
+              <CurrencyInput
+                label="Crédito mensal estimado (opcional)"
+                valueCents={limitCents}
+                onChangeCents={setLimitCents}
+              />
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Input
+                label="Dia de pagamento da fatura"
+                type="text"
+                inputMode="numeric"
+                placeholder="Ex: 5"
+                value={dueDay}
+                onChange={(e) => setDueDay(e.target.value.replace(/\D/g, ""))}
+                required
+              />
+              <Input
+                label="Dia de fechamento (opcional)"
+                type="text"
+                inputMode="numeric"
+                placeholder="Automático"
+                value={closingDay}
+                onChange={(e) => setClosingDay(e.target.value.replace(/\D/g, ""))}
+              />
+              <CurrencyInput
+                label="Limite (opcional)"
+                valueCents={limitCents}
+                onChangeCents={setLimitCents}
+              />
+            </div>
+          )}
 
           <label className="flex items-center gap-2 text-xs font-bold text-[var(--color-text)] cursor-pointer">
             <input
@@ -686,49 +849,60 @@ export function CardsPage() {
               onChange={(e) => setPDate(e.target.value)}
               required
             />
-            <Input
-              label="Parcelas"
-              type="number"
-              min={1}
-              max={48}
-              value={pInstallments}
-              onChange={(e) => setPInstallments(Math.max(1, Number(e.target.value) || 1))}
-              required
-            />
+            {selectedCardForPreview?.cardType === "vr" ? (
+              <div className="flex items-end">
+                <div className="w-full rounded-2xl border border-[var(--color-border)] bg-[var(--color-lime-soft)] px-3 py-2 text-xs font-bold text-[var(--color-text)]">
+                  VR pré-pago (à vista)
+                </div>
+              </div>
+            ) : (
+              <Input
+                label="Parcelas"
+                type="text"
+                inputMode="numeric"
+                placeholder="1"
+                value={pInstallments}
+                onChange={(e) => setPInstallments(e.target.value.replace(/\D/g, ""))}
+                required
+              />
+            )}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-3">
-            <Select label="Cartão" value={pCardId} onChange={(e) => setPCardId(e.target.value)}>
+            <Select
+              label="Cartão"
+              value={pCardId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setPCardId(nextId);
+                const chosen = cards.find((c) => c.id === nextId);
+                if (chosen?.cardType === "vr") {
+                  setPInstallments("1");
+                }
+              }}
+            >
               {cards.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name} (fecha {c.closingDay}, vence {c.dueDay})
+                  {c.name} {c.cardType === "vr" ? "(VR)" : `(fecha ${c.closingDay}, vence ${c.dueDay})`}
                 </option>
               ))}
             </Select>
 
-            <Select
+            <PersonSelect
               label="Responsável pelo gasto"
+              people={people}
               value={pPersonId}
-              onChange={(e) => setPPersonId(e.target.value)}
-            >
-              {people.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </Select>
+              onChange={setPPersonId}
+              required
+            />
 
-            <Select
+            <CategorySelect
               label="Categoria"
+              categories={categories}
               value={pCategoryId}
-              onChange={(e) => setPCategoryId(e.target.value)}
-            >
-              {categories.map((cat) => (
-                <option key={cat.id} value={cat.id}>
-                  {cat.name}
-                </option>
-              ))}
-            </Select>
+              onChange={setPCategoryId}
+              required
+            />
           </div>
 
           <Input
@@ -794,6 +968,8 @@ export function CardsPage() {
         description={`Deseja excluir "${deletePurchaseTarget?.description}" e todas as suas parcelas?`}
         loading={saving}
       />
+      </>
+      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { ThemeProvider } from "@/contexts/ThemeContext";
 import { useSession } from "@/lib/auth-client";
 import { AdminPage } from "@/pages/AdminPage";
 import { ApprovalsPage } from "@/pages/ApprovalsPage";
+import { BillingsPage } from "@/pages/BillingsPage";
 import { CardsPage } from "@/pages/CardsPage";
 import { CashExpensesPage } from "@/pages/CashExpensesPage";
 import { ChatPage } from "@/pages/ChatPage";
@@ -115,6 +116,7 @@ export function App() {
                     <Route path="/cartoes" element={<CardsPage />} />
                     <Route path="/faturas" element={<InvoicesPage />} />
                     <Route path="/pix-emprestados" element={<PixLoansPage />} />
+                    <Route path="/cobrancas" element={<BillingsPage />} />
                     <Route path="/relatorios" element={<ReportsPage />} />
                     <Route path="/familia" element={<FamilyPage />} />
                     <Route path="/solicitacoes" element={<ApprovalsPage />} />

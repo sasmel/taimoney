@@ -79,7 +79,7 @@ dashboardRoutes.get("/", async (c) => {
       .where(and(buildScopeFilter(installments, ctx), eq(installments.dueMonth, month)))
       .all(),
     db
-      .select({ amountCents: installments.amountCents })
+      .select({ amountCents: installments.amountCents, purchaseId: installments.purchaseId })
       .from(installments)
       .where(and(buildScopeFilter(installments, ctx), gt(installments.dueMonth, month)))
       .all(),
@@ -117,7 +117,24 @@ dashboardRoutes.get("/", async (c) => {
     db.select().from(expenseCategories).where(inArray(expenseCategories.userId, memberIds)).all(),
   ]);
 
-  const monthInvoiceIds = monthInvoices.map((i) => i.id);
+  const cardMap = new Map(scopedCards.map((card) => [card.id, card]));
+  const vrCardIds = new Set(scopedCards.filter((c) => c.cardType === "vr").map((c) => c.id));
+  const purchaseMap = new Map(scopedPurchases.map((p) => [p.id, p]));
+
+  const regularMonthIncomes = monthIncomes.filter((i) => i.incomeType !== "vr");
+  const vrMonthIncomes = monthIncomes.filter((i) => i.incomeType === "vr");
+
+  const creditMonthInvoices = monthInvoices.filter((inv) => !vrCardIds.has(inv.cardId));
+  const creditMonthInstallments = monthInstallments.filter((inst) => {
+    const p = purchaseMap.get(inst.purchaseId);
+    return !p || !vrCardIds.has(p.cardId);
+  });
+  const creditFutureInstallments = futureInstallments.filter((inst) => {
+    const p = purchaseMap.get(inst.purchaseId);
+    return !p || !vrCardIds.has(p.cardId);
+  });
+
+  const monthInvoiceIds = creditMonthInvoices.map((i) => i.id);
   const monthAdjustments =
     monthInvoiceIds.length > 0
       ? await db
@@ -128,25 +145,34 @@ dashboardRoutes.get("/", async (c) => {
       : [];
 
   const summary = calculateMonthlySummary({
-    incomesCents: monthIncomes.map((i) => i.amountCents),
+    incomesCents: regularMonthIncomes.map((i) => i.amountCents),
     cashExpenses: monthCashExpenses.map((e) => ({
       amountCents: e.amountCents,
       paymentMethod: e.paymentMethod === "pix" ? "pix" : "debit",
     })),
-    creditInstallmentsDueInMonthCents: monthInstallments.map((i) => i.amountCents),
+    creditInstallmentsDueInMonthCents: creditMonthInstallments.map((i) => i.amountCents),
     invoiceAdjustmentsDueInMonthCents: monthAdjustments.map((a) => a.amountCents),
     pixLoansOutInMonthCents: monthPixLoans.map((l) => l.amountCents),
     pixLoanRecoveriesInMonthCents: monthLoanRepayments.map((r) => r.amountCents),
-    futureInstallmentsCents: futureInstallments.map((f) => f.amountCents),
+    futureInstallmentsCents: creditFutureInstallments.map((f) => f.amountCents),
   });
 
+  const vrIncomeCents = vrMonthIncomes.reduce((s, i) => s + i.amountCents, 0);
+  const vrSpentCents = scopedPurchases
+    .filter((p) => vrCardIds.has(p.cardId) && p.purchaseDate.startsWith(month))
+    .reduce((s, p) => s + p.totalAmountCents, 0);
+  const vrSummary = {
+    incomeCents: vrIncomeCents,
+    spentCents: vrSpentCents,
+    balanceCents: vrIncomeCents - vrSpentCents,
+    hasVr: vrCardIds.size > 0 || vrIncomeCents > 0 || vrSpentCents > 0,
+  };
+
   const personMap = new Map(memberPeople.map((p) => [p.id, p]));
-  const purchaseMap = new Map(scopedPurchases.map((p) => [p.id, p]));
   const categoryMap = new Map(memberCategories.map((cat) => [cat.id, cat]));
-  const cardMap = new Map(scopedCards.map((card) => [card.id, card]));
 
   const creditByGroup = { self: 0, mosa: 0, other: 0 };
-  for (const inst of monthInstallments) {
+  for (const inst of creditMonthInstallments) {
     const purchase = purchaseMap.get(inst.purchaseId);
     const person = purchase ? personMap.get(purchase.personId) : undefined;
     const group = person?.groupType;
@@ -160,8 +186,9 @@ dashboardRoutes.get("/", async (c) => {
   }
 
   let nextInvoice = null;
+  const creditUnpaidInvoices = unpaidInvoices.filter((inv) => !vrCardIds.has(inv.cardId));
   const upcomingCandidate =
-    unpaidInvoices.find((inv) => inv.dueDate >= today) || unpaidInvoices[0];
+    creditUnpaidInvoices.find((inv) => inv.dueDate >= today) || creditUnpaidInvoices[0];
 
   if (upcomingCandidate) {
     const [invInsts, invAdjs] = await Promise.all([
@@ -245,6 +272,7 @@ dashboardRoutes.get("/", async (c) => {
     month,
     today,
     summary,
+    vrSummary,
     creditByGroup,
     nextInvoice,
     pendingLoansTotalCents,

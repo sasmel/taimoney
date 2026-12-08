@@ -148,7 +148,7 @@ creditPurchasesRoutes.post("/", async (c) => {
     description: parsed.data.description,
     totalAmountCents: parsed.data.totalAmountCents,
     purchaseDate: parsed.data.purchaseDate,
-    installmentCount: parsed.data.installmentCount,
+    installmentCount: card.cardType === "vr" ? 1 : parsed.data.installmentCount,
     notes: parsed.data.notes ?? null,
   });
 
@@ -247,7 +247,7 @@ creditPurchasesRoutes.put("/:id", async (c) => {
     description: parsed.data.description,
     totalAmountCents: parsed.data.totalAmountCents,
     purchaseDate: parsed.data.purchaseDate,
-    installmentCount: parsed.data.installmentCount,
+    installmentCount: card.cardType === "vr" ? 1 : parsed.data.installmentCount,
     notes: parsed.data.notes ?? null,
   });
 

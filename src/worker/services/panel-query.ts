@@ -1,4 +1,4 @@
-import { and, eq, gte, type SQL } from "drizzle-orm";
+import { and, eq, gte, or, type SQL } from "drizzle-orm";
 import type { Context } from "hono";
 import { panelSchema } from "../../shared";
 import type { Env } from "../auth";
@@ -32,15 +32,13 @@ export async function parseAndResolvePanel(
   }
 
   if (options?.requireWrite && !resolved.ctx.canWriteDirectly) {
+    const errorMessage =
+      resolved.ctx.panel === "shared"
+        ? "O painel Conjunto exibe a soma automática das receitas e despesas dos dois membros. Para adicionar ou editar lançamentos, use o painel Meu."
+        : "Alterações no painel pessoal do parceiro exigem envio de solicitação para aprovação.";
     return {
       ok: false,
-      response: c.json(
-        {
-          error:
-            "Alterações no painel pessoal do parceiro exigem envio de solicitação para aprovação.",
-        },
-        403,
-      ),
+      response: c.json({ error: errorMessage }, 403),
     };
   }
 
@@ -52,6 +50,25 @@ export function buildScopeFilter(
   table: any,
   ctx: ResolvedPanelContext,
 ): SQL {
+  if (ctx.panel === "shared" && ctx.familyContext) {
+    const myPersonal = and(
+      eq(table.userId, ctx.familyContext.myMember.userId),
+      eq(table.scope, "PERSONAL"),
+    )!;
+
+    const partnerConditions: SQL[] = [
+      eq(table.userId, ctx.familyContext.partnerMember.userId),
+      eq(table.scope, "PERSONAL"),
+    ];
+    if (ctx.historicalMinCreatedAt && table.createdAt) {
+      partnerConditions.push(gte(table.createdAt, ctx.historicalMinCreatedAt));
+    }
+    const partnerPersonal = and(...partnerConditions)!;
+
+    const legacyShared = and(eq(table.scope, "SHARED"), eq(table.familyId, ctx.familyId!))!;
+    return or(myPersonal, partnerPersonal, legacyShared)!;
+  }
+
   if (ctx.scope === "SHARED") {
     return and(eq(table.scope, "SHARED"), eq(table.familyId, ctx.familyId!))!;
   }
