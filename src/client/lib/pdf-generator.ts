@@ -235,53 +235,43 @@ export async function createBillingPdfAsset(
   doc.line(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y);
   y += 6;
 
-  // Box Rosa: Pessoa cobrada + Valor total
-  const personLines = doc.splitTextToSize(billing.personName, 110);
-  const summaryBoxH = Math.max(20, 10 + personLines.length * 5.5);
-  doc.setFillColor(...COLORS.pinkSoft);
-  doc.roundedRect(MARGIN_X, y, CONTENT_WIDTH, summaryBoxH, 4, 4, "F");
+  // Agrupa lançamentos por pessoa devedora (mantendo a ordem)
+  const debtorGroups: Array<{
+    name: string;
+    totalCents: number;
+    items: BillingItemEntry[];
+  }> = [];
+  const debtorGroupIndex = new Map<string, number>();
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
-  doc.setTextColor(...COLORS.muted);
-  doc.text("COBRANÇA PARA", MARGIN_X + 5, y + 6.5);
-  doc.text("VALOR TOTAL A PAGAR", PAGE_WIDTH - MARGIN_X - 5, y + 6.5, { align: "right" });
+  for (const item of billing.items) {
+    const rawName = (item.debtorName?.trim() || billing.personName).trim();
+    const key = rawName
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    const idx = debtorGroupIndex.get(key);
+    if (idx === undefined) {
+      debtorGroupIndex.set(key, debtorGroups.length);
+      debtorGroups.push({
+        name: rawName,
+        totalCents: item.amountCents,
+        items: [item],
+      });
+    } else {
+      debtorGroups[idx].totalCents += item.amountCents;
+      debtorGroups[idx].items.push(item);
+    }
+  }
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(13);
-  doc.setTextColor(...COLORS.text);
-  doc.text(personLines, MARGIN_X + 5, y + 13);
+  const isMultiDebtor = debtorGroups.length > 1;
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(16);
-  doc.setTextColor(...COLORS.primaryStrong);
-  doc.text(formatBRL(billing.totalAmountCents), PAGE_WIDTH - MARGIN_X - 5, y + 14, {
-    align: "right",
-  });
-
-  y += summaryBoxH + 8;
-
-  // Descritivo dos lançamentos
-  const hasDebtorColumn = billing.items.some((it) => Boolean(it.debtorName?.trim()));
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.5);
-  doc.setTextColor(...COLORS.muted);
-  doc.text("DESCRITIVO DOS LANÇAMENTOS", MARGIN_X, y);
-  y += 4;
-
-  // Cabeçalho da tabela
+  // Cabeçalho da tabela de itens de uma pessoa
   const drawTableHeader = () => {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8.5);
     doc.setTextColor(...COLORS.muted);
     doc.text("Tipo", MARGIN_X + 1, y + 3.5);
-    if (hasDebtorColumn) {
-      doc.text("Devedor", MARGIN_X + 33, y + 3.5);
-      doc.text("Descrição", MARGIN_X + 64, y + 3.5);
-    } else {
-      doc.text("Descrição", MARGIN_X + 36, y + 3.5);
-    }
+    doc.text("Descrição", MARGIN_X + 36, y + 3.5);
     doc.text("Valor", PAGE_WIDTH - MARGIN_X - 1, y + 3.5, { align: "right" });
     y += 5.5;
     doc.setDrawColor(...COLORS.border);
@@ -290,64 +280,118 @@ export async function createBillingPdfAsset(
     y += 2;
   };
 
-  drawTableHeader();
+  for (const group of debtorGroups) {
+    // Box Rosa da pessoa: Nome no topo + Subtotal (ou Total se for única)
+    const personLines = doc.splitTextToSize(group.name, 110);
+    const headerBoxH = Math.max(18, 9 + personLines.length * 5.2);
+    ensureSpace(headerBoxH + 18);
 
-  for (const item of billing.items) {
-    const descMaxW = hasDebtorColumn ? 82 : 108;
-    const descX = hasDebtorColumn ? MARGIN_X + 64 : MARGIN_X + 36;
-    const debtorLines = hasDebtorColumn
-      ? doc.splitTextToSize(item.debtorName?.trim() || billing.personName, 29)
-      : [];
-    const descLines = doc.splitTextToSize(item.description, descMaxW);
-    const detailLines = item.detail ? doc.splitTextToSize(item.detail, descMaxW) : [];
-    const rowH = Math.max(
-      8,
-      debtorLines.length * 4.2 + 3,
-      descLines.length * 4.2 + detailLines.length * 3.6 + 3.5,
+    doc.setFillColor(...COLORS.pinkSoft);
+    doc.roundedRect(MARGIN_X, y, CONTENT_WIDTH, headerBoxH, 4, 4, "F");
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.8);
+    doc.setTextColor(...COLORS.muted);
+    doc.text(isMultiDebtor ? "COBRANÇA DE" : "COBRANÇA PARA", MARGIN_X + 5, y + 6);
+    doc.text(
+      isMultiDebtor ? "SUBTOTAL" : "VALOR TOTAL A PAGAR",
+      PAGE_WIDTH - MARGIN_X - 5,
+      y + 6,
+      { align: "right" },
     );
 
-    if (y + rowH > PAGE_HEIGHT - MARGIN_BOTTOM) {
-      doc.addPage();
-      y = MARGIN_TOP;
-      drawTableHeader();
-    }
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12.5);
+    doc.setTextColor(...COLORS.text);
+    doc.text(personLines, MARGIN_X + 5, y + 12.2);
 
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(8.2);
+    doc.setFontSize(isMultiDebtor ? 14 : 16);
     doc.setTextColor(...COLORS.primaryStrong);
-    doc.text(MODALITY_LABELS[item.modality], MARGIN_X + 1, y + 3.8);
+    doc.text(formatBRL(group.totalCents), PAGE_WIDTH - MARGIN_X - 5, y + 12.8, {
+      align: "right",
+    });
 
-    if (hasDebtorColumn) {
+    y += headerBoxH + 5;
+
+    drawTableHeader();
+
+    for (const item of group.items) {
+      const descLines = doc.splitTextToSize(item.description, 108);
+      const detailLines = item.detail ? doc.splitTextToSize(item.detail, 108) : [];
+      const rowH = Math.max(8, descLines.length * 4.2 + detailLines.length * 3.6 + 3.5);
+
+      if (y + rowH > PAGE_HEIGHT - MARGIN_BOTTOM) {
+        doc.addPage();
+        y = MARGIN_TOP;
+        drawTableHeader();
+      }
+
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(8.5);
+      doc.setFontSize(8.2);
+      doc.setTextColor(...COLORS.primaryStrong);
+      doc.text(MODALITY_LABELS[item.modality], MARGIN_X + 1, y + 3.8);
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
       doc.setTextColor(...COLORS.text);
-      doc.text(debtorLines, MARGIN_X + 33, y + 3.8);
+      doc.text(descLines, MARGIN_X + 36, y + 3.8);
+
+      if (detailLines.length > 0) {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7.5);
+        doc.setTextColor(...COLORS.muted);
+        doc.text(detailLines, MARGIN_X + 36, y + 3.8 + descLines.length * 4.2);
+      }
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      doc.setTextColor(...COLORS.text);
+      doc.text(formatBRL(item.amountCents), PAGE_WIDTH - MARGIN_X - 1, y + 3.8, { align: "right" });
+
+      y += rowH;
+      doc.setDrawColor(...COLORS.border);
+      doc.setLineWidth(0.2);
+      doc.line(MARGIN_X, y - 1, PAGE_WIDTH - MARGIN_X, y - 1);
     }
 
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
-    doc.setTextColor(...COLORS.text);
-    doc.text(descLines, descX, y + 3.8);
-
-    if (detailLines.length > 0) {
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(7.5);
-      doc.setTextColor(...COLORS.muted);
-      doc.text(detailLines, descX, y + 3.8 + descLines.length * 4.2);
-    }
-
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
-    doc.setTextColor(...COLORS.text);
-    doc.text(formatBRL(item.amountCents), PAGE_WIDTH - MARGIN_X - 1, y + 3.8, { align: "right" });
-
-    y += rowH;
-    doc.setDrawColor(...COLORS.border);
-    doc.setLineWidth(0.2);
-    doc.line(MARGIN_X, y - 1, PAGE_WIDTH - MARGIN_X, y - 1);
+    y += 6;
   }
 
-  y += 6;
+  // Quando há mais de uma pessoa, exibe o bloco de COBRANÇA TOTAL somando todo mundo
+  if (isMultiDebtor) {
+    const totalBoxH = 20;
+    ensureSpace(totalBoxH + 6);
+
+    doc.setFillColor(...COLORS.pinkSoft);
+    doc.setDrawColor(...COLORS.primary);
+    doc.setLineWidth(0.5);
+    doc.roundedRect(MARGIN_X, y, CONTENT_WIDTH, totalBoxH, 4, 4, "FD");
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(...COLORS.muted);
+    doc.text(
+      `COBRANÇA TOTAL (${debtorGroups.length} PESSOAS)`,
+      MARGIN_X + 5,
+      y + 6.5,
+    );
+    doc.text("VALOR TOTAL A PAGAR", PAGE_WIDTH - MARGIN_X - 5, y + 6.5, { align: "right" });
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10.5);
+    doc.setTextColor(...COLORS.text);
+    doc.text(`Responsável pagante: ${billing.personName}`, MARGIN_X + 5, y + 13.8);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(16.5);
+    doc.setTextColor(...COLORS.primaryStrong);
+    doc.text(formatBRL(billing.totalAmountCents), PAGE_WIDTH - MARGIN_X - 5, y + 14.2, {
+      align: "right",
+    });
+
+    y += totalBoxH + 6;
+  }
 
   // Bloco Pix (com QR Code + link clicável + Copia e Cola)
   const leftWidth = qrDataUrl ? CONTENT_WIDTH - 48 : CONTENT_WIDTH - 10;
