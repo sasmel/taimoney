@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildPixBrCode,
   calculateFirstInvoiceCycle,
   calculateInvoiceReconciliation,
   calculateLoanSummary,
   calculateMonthlySummary,
   computeInvoiceStatus,
+  crc16Ccitt,
   formatBRL,
   formatDateBR,
   generateInstallmentPlan,
+  normalizePixKeyForBrCode,
   parseBRLToCents,
   splitAmountInCents,
 } from "../src/shared";
@@ -261,5 +264,34 @@ describe("Regras de Saldo Mensal, Débito/Pix, Crédito e Pix Emprestados", () =
     expect(formatBRL(123456).replace(/\u00a0/g, " ")).toBe("R$ 1.234,56");
     expect(parseBRLToCents("R$ 1.234,56")).toBe(123456);
     expect(formatDateBR("2027-03-20")).toBe("20/03/2027");
+  });
+});
+
+describe("Gerador de Pix Copia e Cola (BR Code EMV)", () => {
+  it("normaliza telefone sem +55 para formato E.164 e preserva e-mail/CPF válido", () => {
+    expect(normalizePixKeyForBrCode("71986693979")).toBe("+5571986693979");
+    expect(normalizePixKeyForBrCode("(71) 98669-3979")).toBe("+5571986693979");
+    expect(normalizePixKeyForBrCode("Teste@Exemplo.com")).toBe("teste@exemplo.com");
+    expect(normalizePixKeyForBrCode("529.982.247-25")).toBe("52998224725");
+  });
+
+  it("gera payload BR Code com valor exato e checksum CRC16 válido", () => {
+    const code = buildPixBrCode({
+      pixKey: "71986693979",
+      receiverName: "Samuel Soares Oliveira da Silva",
+      amountCents: 1000,
+      txid: "TAIMONEY",
+    });
+
+    expect(code.startsWith("000201")).toBe(true);
+    expect(code).toContain("br.gov.bcb.pix");
+    expect(code).toContain("+5571986693979");
+    expect(code).toContain("5303986");
+    expect(code).toContain("540510.00");
+    expect(code).toContain("5802BR");
+
+    const withoutCrc = code.slice(0, -4);
+    const crc = code.slice(-4);
+    expect(crc).toBe(crc16Ccitt(withoutCrc));
   });
 });

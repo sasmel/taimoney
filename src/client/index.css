@@ -92,6 +92,31 @@
 }
 
 @media print {
+  :root,
+  .dark {
+    color-scheme: light !important;
+    --color-primary: #ff5097 !important;
+    --color-primary-hover: #f23984 !important;
+    --color-primary-active: #d92670 !important;
+    --color-primary-strong: #b80d57 !important;
+    --color-primary-ink: #352630 !important;
+    --color-secondary: #e4f482 !important;
+    --color-secondary-hover: #d8eb67 !important;
+    --color-secondary-strong: #5c7211 !important;
+    --color-text: #352630 !important;
+    --color-text-muted: #796b74 !important;
+    --color-background: #ffffff !important;
+    --color-surface: #ffffff !important;
+    --color-surface-subtle: #fff6fa !important;
+    --color-pink-soft: #fff0f6 !important;
+    --color-lime-soft: #f6fad9 !important;
+    --color-border: #f0e5eb !important;
+    --color-danger: #d93860 !important;
+    --color-danger-soft: #fff1f4 !important;
+    --color-warning: #c27803 !important;
+    --color-warning-soft: #fef9e7 !important;
+  }
+
   aside,
   nav,
   header,
@@ -109,7 +134,9 @@
     width: 100% !important;
   }
 
-  body {
+  html,
+  body,
+  #root {
     background: #ffffff !important;
     color: #352630 !important;
     -webkit-print-color-adjust: exact !important;

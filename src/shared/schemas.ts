@@ -141,6 +141,7 @@ export const billingItemSchema = z.object({
   description: z.string().trim().min(1, "Informe a descrição").max(160),
   amountCents: positiveCentsSchema,
   detail: z.string().trim().max(160).optional().nullable(),
+  debtorName: z.string().trim().max(100).optional().nullable(),
 });
 
 export const billingCreateSchema = z.object({
