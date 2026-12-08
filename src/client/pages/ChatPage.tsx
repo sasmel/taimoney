@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { MessageCircleHeart, Send } from "lucide-react";
 import { formatDateBR } from "@shared/finance/dates";
 import { Badge } from "@/components/ui/Badge";
@@ -7,6 +8,7 @@ import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import {
+  type FamilyMessagesResponse,
   useFamilyMessagesQuery,
   useFamilyQuery,
   useInvalidateFinance,
@@ -15,6 +17,7 @@ import { apiFetch } from "@/lib/api";
 
 export function ChatPage() {
   const toast = useToast();
+  const qc = useQueryClient();
   const invalidate = useInvalidateFinance();
   const { data: familyData } = useFamilyQuery();
   const isFamilyActive = familyData?.state === "ACTIVE";
@@ -27,8 +30,11 @@ export function ChatPage() {
   useEffect(() => {
     if (!isFamilyActive || !data) return;
     if (data.unreadCount > 0) {
+      qc.setQueryData<FamilyMessagesResponse>(["family-messages"], (prev) =>
+        prev ? { ...prev, unreadCount: 0 } : prev,
+      );
       apiFetch("/api/family/messages/read", { method: "POST" })
-        .then(() => invalidate())
+        .then(() => invalidate(["notifications"]))
         .catch(() => {});
     }
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -48,15 +54,53 @@ export function ChatPage() {
     e.preventDefault();
     const trimmed = text.trim();
     if (!trimmed) return;
+
+    const tempId = `temp-${Date.now()}`;
+    const optimisticItem: FamilyMessagesResponse["items"][number] = {
+      id: tempId,
+      familyId: data?.familyId || familyData?.family?.id || "",
+      senderUserId: "me",
+      senderName: "Você",
+      isMine: true,
+      message: trimmed,
+      createdAt: new Date().toISOString(),
+    };
+
+    setText("");
     setSending(true);
+    qc.setQueryData<FamilyMessagesResponse>(["family-messages"], (prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        items: [...prev.items, optimisticItem],
+      };
+    });
+    setTimeout(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), 0);
+
     try {
-      await apiFetch("/api/family/messages", {
-        method: "POST",
-        body: JSON.stringify({ message: trimmed }),
+      const res = await apiFetch<{ item: FamilyMessagesResponse["items"][number] }>(
+        "/api/family/messages",
+        {
+          method: "POST",
+          body: JSON.stringify({ message: trimmed }),
+        },
+      );
+      qc.setQueryData<FamilyMessagesResponse>(["family-messages"], (prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          items: prev.items.map((m) => (m.id === tempId ? res.item : m)),
+        };
       });
-      setText("");
-      invalidate();
     } catch (err) {
+      qc.setQueryData<FamilyMessagesResponse>(["family-messages"], (prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          items: prev.items.filter((m) => m.id !== tempId),
+        };
+      });
+      setText(trimmed);
       toast.error(err instanceof Error ? err.message : "Erro ao enviar mensagem.");
     } finally {
       setSending(false);

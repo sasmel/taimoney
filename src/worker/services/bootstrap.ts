@@ -67,6 +67,9 @@ export async function ensureUserBootstrap(
       timezone: defaultTimezone,
       theme: "system",
       mosaGroupLabel: "Gastos de Mozi",
+      pixKey: null,
+      pixReceiverName: null,
+      pixBankName: null,
       createdAt: now,
       updatedAt: now,
     });
@@ -77,6 +80,9 @@ export async function ensureUserBootstrap(
       timezone: defaultTimezone,
       theme: "system",
       mosaGroupLabel: "Gastos de Mozi",
+      pixKey: null,
+      pixReceiverName: null,
+      pixBankName: null,
       createdAt: now,
       updatedAt: now,
     };

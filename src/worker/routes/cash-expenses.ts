@@ -1,6 +1,12 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
-import { cashExpenseSchema } from "../../shared";
+import {
+  addMonths,
+  cashExpenseSchema,
+  clampDate,
+  parseISODate,
+  toYearMonth,
+} from "../../shared";
 import type { Env } from "../auth";
 import { cashExpenses, expenseCategories } from "../db/schema";
 import type { AppVariables } from "../middleware/auth";
@@ -89,34 +95,51 @@ cashExpensesRoutes.post("/", async (c) => {
     return c.json({ error: "Categoria inválida ou não pertence ao usuário." }, 400);
   }
 
+  const data = parsed.data;
   const now = new Date().toISOString();
-  const row = {
-    id: crypto.randomUUID(),
-    userId: user.id,
-    profileId,
-    scope: ctx.scope,
-    familyId: ctx.familyId,
-    createdByUserId: user.id,
-    updatedByUserId: user.id,
-    categoryId: parsed.data.categoryId,
-    description: parsed.data.description,
-    amountCents: parsed.data.amountCents,
-    purchaseDate: parsed.data.purchaseDate,
-    purchaseMonth: parsed.data.purchaseDate.slice(0, 7),
-    paymentMethod: parsed.data.paymentMethod,
-    notes: parsed.data.notes ?? null,
-    createdAt: now,
-    updatedAt: now,
-  };
+  const count = data.isRecurring ? data.recurrenceMonths : 1;
+  const recurrenceGroupId = data.isRecurring ? crypto.randomUUID() : null;
+  const { year: startYear, month: startMonth, day: purchaseDay } = parseISODate(data.purchaseDate);
 
-  await db.insert(cashExpenses).values(row);
+  const created = [];
+  for (let i = 0; i < count; i++) {
+    const target = addMonths(startYear, startMonth, i);
+    const targetDate = i === 0 ? data.purchaseDate : clampDate(target.year, target.month, purchaseDay);
+    const targetMonth = toYearMonth(target.year, target.month);
+
+    const row = {
+      id: crypto.randomUUID(),
+      userId: user.id,
+      profileId,
+      scope: ctx.scope,
+      familyId: ctx.familyId,
+      createdByUserId: user.id,
+      updatedByUserId: user.id,
+      categoryId: data.categoryId,
+      description: data.description,
+      amountCents: data.amountCents,
+      purchaseDate: targetDate,
+      purchaseMonth: targetMonth,
+      paymentMethod: data.paymentMethod,
+      notes: data.notes ?? null,
+      isRecurring: data.isRecurring,
+      recurrenceGroupId,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await db.insert(cashExpenses).values(row);
+    created.push({
+      ...row,
+      categoryName: category.name,
+      categoryColor: category.color,
+    });
+  }
+
   return c.json(
     {
-      item: {
-        ...row,
-        categoryName: category.name,
-        categoryColor: category.color,
-      },
+      item: created[0],
+      items: created,
     },
     201,
   );

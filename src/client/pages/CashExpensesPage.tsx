@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ArrowDownUp, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { ArrowDownUp, HandCoins, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { formatBRL } from "@shared/finance/currency";
 import { formatDateBR, formatMonthBR, getTodayInTimezone } from "@shared/finance/dates";
+import { CategorySelect } from "@/components/CategorySelect";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -22,24 +24,26 @@ import {
   useSettingsQuery,
 } from "@/hooks/useAppQueries";
 import { apiFetch } from "@/lib/api";
+import { PixLoansPage } from "./PixLoansPage";
 
 export function CashExpensesPage() {
+  const [activeTab, setActiveTab] = useState<"expenses" | "pix-loans">("expenses");
   const { month, timezone } = useMonth();
   const { panel } = usePanel();
   const isPartnerPanel = panel === "partner";
+  const isSharedPanel = panel === "shared";
   const [searchParams, setSearchParams] = useSearchParams();
   const toast = useToast();
+  const qc = useQueryClient();
   const invalidate = useInvalidateFinance();
 
   const [scope, setScope] = useState<"month" | "all">("month");
-  const [methodFilter, setMethodFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [search, setSearch] = useState("");
 
   const { data: settingsData } = useSettingsQuery();
   const { data, isLoading } = useCashExpensesQuery({
     month: scope === "month" ? month : undefined,
-    method: methodFilter || undefined,
     categoryId: categoryFilter || undefined,
     q: search || undefined,
     panel,
@@ -58,6 +62,8 @@ export function CashExpensesPage() {
   const [purchaseDate, setPurchaseDate] = useState(() => getTodayInTimezone(timezone));
   const [paymentMethod, setPaymentMethod] = useState<"debit" | "pix">("pix");
   const [notes, setNotes] = useState("");
+  const [isRecurring, setIsRecurring] = useState(false);
+  const [recurrenceMonths, setRecurrenceMonths] = useState("12");
 
   const openCreate = () => {
     setEditing(null);
@@ -67,6 +73,8 @@ export function CashExpensesPage() {
     setPurchaseDate(getTodayInTimezone(timezone));
     setPaymentMethod("pix");
     setNotes("");
+    setIsRecurring(false);
+    setRecurrenceMonths("12");
     setModalOpen(true);
   };
 
@@ -99,6 +107,11 @@ export function CashExpensesPage() {
       toast.error("Selecione uma categoria.");
       return;
     }
+    const parsedRecurrenceMonths = Number(recurrenceMonths);
+    if (!editing && isRecurring && (!recurrenceMonths || parsedRecurrenceMonths < 1 || parsedRecurrenceMonths > 36)) {
+      toast.error("Informe a quantidade de meses entre 1 e 36.");
+      return;
+    }
 
     setSaving(true);
     try {
@@ -109,6 +122,12 @@ export function CashExpensesPage() {
         purchaseDate,
         paymentMethod,
         notes: notes || null,
+        ...(!editing
+          ? {
+              isRecurring,
+              recurrenceMonths: isRecurring ? parsedRecurrenceMonths : 1,
+            }
+          : {}),
       };
       if (isPartnerPanel) {
         await apiFetch("/api/family/approval-requests", {
@@ -121,20 +140,48 @@ export function CashExpensesPage() {
         });
         toast.success("Solicitação enviada para aprovação do parceiro!");
       } else if (editing) {
-        await apiFetch(`/api/cash-expenses/${editing.id}?panel=${panel}`, {
-          method: "PUT",
-          body: JSON.stringify(payload),
-        });
+        const res = await apiFetch<{ item: CashExpenseItem }>(
+          `/api/cash-expenses/${editing.id}?panel=${panel}`,
+          {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          },
+        );
+        qc.setQueriesData<{ items: CashExpenseItem[] }>({ queryKey: ["cash-expenses"] }, (prev) =>
+          prev
+            ? { ...prev, items: prev.items.map((it) => (it.id === res.item.id ? res.item : it)) }
+            : prev,
+        );
         toast.success("Despesa atualizada.");
       } else {
-        await apiFetch(`/api/cash-expenses?panel=${panel}`, {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
-        toast.success("Despesa registrada.");
+        const res = await apiFetch<{ item: CashExpenseItem; items: CashExpenseItem[] }>(
+          `/api/cash-expenses?panel=${panel}`,
+          {
+            method: "POST",
+            body: JSON.stringify(payload),
+          },
+        );
+        const createdList = res.items || [res.item];
+        for (const [qKey] of qc.getQueriesData<{ items: CashExpenseItem[] }>({
+          queryKey: ["cash-expenses"],
+        })) {
+          const filterObj = qKey[1] as { month?: string } | undefined;
+          const matching = filterObj?.month
+            ? createdList.filter((it) => it.purchaseMonth === filterObj.month)
+            : createdList;
+          if (matching.length === 0) continue;
+          qc.setQueryData<{ items: CashExpenseItem[] }>(qKey, (prev) =>
+            prev ? { ...prev, items: [...matching, ...prev.items] } : prev,
+          );
+        }
+        toast.success(
+          isRecurring
+            ? `Despesa fixa registrada para ${parsedRecurrenceMonths} meses.`
+            : "Despesa registrada.",
+        );
       }
-      invalidate();
       setModalOpen(false);
+      invalidate(["cash-expenses", "dashboard"]);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao salvar despesa.");
     } finally {
@@ -144,6 +191,7 @@ export function CashExpensesPage() {
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
+    const removedId = deleteTarget.id;
     setSaving(true);
     try {
       if (isPartnerPanel) {
@@ -151,7 +199,7 @@ export function CashExpensesPage() {
           method: "POST",
           body: JSON.stringify({
             operationType: "DELETE_CASH_EXPENSE",
-            financialRecordId: deleteTarget.id,
+            financialRecordId: removedId,
             proposedData: {
               description: deleteTarget.description,
               amountCents: deleteTarget.amountCents,
@@ -160,13 +208,16 @@ export function CashExpensesPage() {
         });
         toast.success("Solicitação de exclusão enviada para aprovação!");
       } else {
-        await apiFetch(`/api/cash-expenses/${deleteTarget.id}?panel=${panel}`, {
+        await apiFetch(`/api/cash-expenses/${removedId}?panel=${panel}`, {
           method: "DELETE",
         });
+        qc.setQueriesData<{ items: CashExpenseItem[] }>({ queryKey: ["cash-expenses"] }, (prev) =>
+          prev ? { ...prev, items: prev.items.filter((it) => it.id !== removedId) } : prev,
+        );
         toast.success("Despesa excluída.");
       }
-      invalidate();
       setDeleteTarget(null);
+      invalidate(["cash-expenses", "dashboard"]);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao excluir despesa.");
     } finally {
@@ -175,56 +226,77 @@ export function CashExpensesPage() {
   };
 
   const items = data?.items || [];
-  const totalDebit = items
-    .filter((i) => i.paymentMethod === "debit")
-    .reduce((s, i) => s + i.amountCents, 0);
-  const totalPix = items
-    .filter((i) => i.paymentMethod === "pix")
-    .reduce((s, i) => s + i.amountCents, 0);
+  const totalCash = items.reduce((s, i) => s + i.amountCents, 0);
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+      <div className="flex items-center gap-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-1 w-fit">
+        <button
+          type="button"
+          onClick={() => setActiveTab("expenses")}
+          className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer transition-colors ${
+            activeTab === "expenses"
+              ? "bg-[var(--color-primary)] text-[var(--color-primary-ink)] shadow-xs"
+              : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+          }`}
+        >
+          <ArrowDownUp className="h-3.5 w-3.5" />
+          Débito / Pix
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("pix-loans")}
+          className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer transition-colors ${
+            activeTab === "pix-loans"
+              ? "bg-[var(--color-primary)] text-[var(--color-primary-ink)] shadow-xs"
+              : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+          }`}
+        >
+          <HandCoins className="h-3.5 w-3.5" />
+          Pix Emprestados
+        </button>
+      </div>
+
+      {activeTab === "pix-loans" ? (
+        <PixLoansPage />
+      ) : (
+        <>
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h2 className="font-display text-xl text-[var(--color-text)]">
-            Despesas no Débito e Pix
+            Despesas no Débito ou Pix
           </h2>
           <p className="text-xs text-[var(--color-text-muted)]">
             Saídas imediatas da conta impactam exatamente o mês da data da compra.
           </p>
         </div>
 
-        <Button onClick={openCreate}>
-          <Plus className="h-4 w-4" />
-          {isPartnerPanel ? "Solicitar lançamento" : "Nova despesa"}
-        </Button>
+        {!isSharedPanel && (
+          <Button onClick={openCreate}>
+            <Plus className="h-4 w-4" />
+            {isPartnerPanel ? "Solicitar lançamento" : "Nova despesa"}
+          </Button>
+        )}
       </div>
 
-      {/* Resumo rápido */}
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Card tone="pink" className="p-4">
-          <p className="text-xs font-bold text-[var(--color-text-muted)]">Total filtrado</p>
-          <p className="mt-1 text-xl font-extrabold tabular-nums text-[var(--color-text)]">
-            {formatBRL(totalDebit + totalPix)}
+      {/* Resumo rápido unificado */}
+      <Card tone="pink" className="flex items-center justify-between p-4">
+        <div>
+          <p className="text-xs font-bold text-[var(--color-text-muted)]">
+            Débito ou Pix · Total filtrado
           </p>
-        </Card>
-        <Card className="p-4">
-          <p className="text-xs font-bold text-[var(--color-text-muted)]">Débito</p>
-          <p className="mt-1 text-xl font-extrabold tabular-nums text-[var(--color-text)]">
-            {formatBRL(totalDebit)}
+          <p className="mt-1 text-2xl font-extrabold tabular-nums text-[var(--color-text)]">
+            {formatBRL(totalCash)}
           </p>
-        </Card>
-        <Card tone="lime" className="p-4">
-          <p className="text-xs font-bold text-[var(--color-text-muted)]">Pix</p>
-          <p className="mt-1 text-xl font-extrabold tabular-nums text-[var(--color-text)]">
-            {formatBRL(totalPix)}
-          </p>
-        </Card>
-      </div>
+        </div>
+        <span className="text-xs font-bold text-[var(--color-text-muted)]">
+          {items.length} lançamento(s)
+        </span>
+      </Card>
 
       {/* Filtros */}
       <Card className="p-4">
-        <div className="grid gap-3 sm:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-3">
           <div className="relative">
             <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-[var(--color-text-muted)]" />
             <input
@@ -239,12 +311,6 @@ export function CashExpensesPage() {
           <Select value={scope} onChange={(e) => setScope(e.target.value as "month" | "all")}>
             <option value="month">Apenas {formatMonthBR(month)}</option>
             <option value="all">Histórico completo</option>
-          </Select>
-
-          <Select value={methodFilter} onChange={(e) => setMethodFilter(e.target.value)}>
-            <option value="">Débito e Pix</option>
-            <option value="debit">Somente Débito</option>
-            <option value="pix">Somente Pix</option>
           </Select>
 
           <Select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
@@ -285,10 +351,9 @@ export function CashExpensesPage() {
                     <span className="font-bold text-[var(--color-text)]">
                       {item.description}
                     </span>
-                    <Badge variant={item.paymentMethod === "pix" ? "lime" : "pink"}>
-                      {item.paymentMethod === "pix" ? "Pix" : "Débito"}
-                    </Badge>
+                    <Badge variant="pink">Débito ou Pix</Badge>
                     <Badge variant="slate">{item.categoryName}</Badge>
+                    {item.isRecurring && <Badge variant="navy">Recorrente</Badge>}
                   </div>
                   <p className="text-xs text-[var(--color-text-muted)]">
                     Data: {formatDateBR(item.purchaseDate)}
@@ -300,24 +365,26 @@ export function CashExpensesPage() {
                   <span className="text-base font-extrabold tabular-nums text-[var(--color-text)]">
                     {formatBRL(item.amountCents)}
                   </span>
-                  <div className="flex items-center gap-1">
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      onClick={() => openEdit(item)}
-                      aria-label={`Editar ${item.description}`}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      onClick={() => setDeleteTarget(item)}
-                      aria-label={`Excluir ${item.description}`}
-                    >
-                      <Trash2 className="h-4 w-4 text-[var(--color-danger)]" />
-                    </Button>
-                  </div>
+                  {!isSharedPanel && (
+                    <div className="flex items-center gap-1">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        onClick={() => openEdit(item)}
+                        aria-label={`Editar ${item.description}`}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        onClick={() => setDeleteTarget(item)}
+                        aria-label={`Excluir ${item.description}`}
+                      >
+                        <Trash2 className="h-4 w-4 text-[var(--color-danger)]" />
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
@@ -355,29 +422,13 @@ export function CashExpensesPage() {
             />
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Select
-              label="Forma de pagamento"
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value as "debit" | "pix")}
-            >
-              <option value="pix">Pix</option>
-              <option value="debit">Débito</option>
-            </Select>
-
-            <Select
-              label="Categoria"
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-              required
-            >
-              {categories.map((cat) => (
-                <option key={cat.id} value={cat.id}>
-                  {cat.name}
-                </option>
-              ))}
-            </Select>
-          </div>
+          <CategorySelect
+            label="Categoria"
+            categories={categories}
+            value={categoryId}
+            onChange={setCategoryId}
+            required
+          />
 
           <Input
             label="Observações (opcional)"
@@ -385,6 +436,31 @@ export function CashExpensesPage() {
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />
+
+          {!editing && (
+            <div className="space-y-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-pink-soft)] p-3.5">
+              <label className="flex items-center gap-2 text-xs font-bold text-[var(--color-text)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isRecurring}
+                  onChange={(e) => setIsRecurring(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[#FF5097]"
+                />
+                Repetir nos próximos meses (despesa fixa / recorrente)
+              </label>
+
+              {isRecurring && (
+                <Input
+                  label="Quantidade de meses (1 a 36)"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="12"
+                  value={recurrenceMonths}
+                  onChange={(e) => setRecurrenceMonths(e.target.value.replace(/\D/g, ""))}
+                />
+              )}
+            </div>
+          )}
 
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" onClick={() => setModalOpen(false)}>
@@ -405,6 +481,8 @@ export function CashExpensesPage() {
         description={`Deseja excluir "${deleteTarget?.description}"?`}
         loading={saving}
       />
+        </>
+      )}
     </div>
   );
 }

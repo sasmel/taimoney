@@ -7,6 +7,7 @@ export interface SettingsResponse {
     id: string;
     name: string;
     email: string;
+    image?: string | null;
     platformRole: "USER" | "ADMIN";
     isDisabled: boolean;
   };
@@ -47,6 +48,12 @@ export interface DashboardResponse {
     status: "open" | "closed" | "paid" | "overdue";
   } | null;
   pendingLoansTotalCents: number;
+  vrSummary?: {
+    incomeCents: number;
+    spentCents: number;
+    balanceCents: number;
+    hasVr: boolean;
+  };
   recentCash: Array<{
     id: string;
     kind: "debit" | "pix";
@@ -73,6 +80,7 @@ export interface IncomeItem {
   amountCents: number;
   receivedDate: string;
   referenceMonth: string;
+  incomeType?: "regular" | "vr";
   notes: string | null;
   isRecurring: boolean;
   recurrenceGroupId: string | null;
@@ -90,6 +98,8 @@ export interface CashExpenseItem {
   purchaseMonth: string;
   paymentMethod: "debit" | "pix";
   notes: string | null;
+  isRecurring?: boolean;
+  recurrenceGroupId?: string | null;
 }
 
 export interface CreditCardItem {
@@ -97,6 +107,8 @@ export interface CreditCardItem {
   name: string;
   bankName: string;
   identifier: string;
+  cardType?: "credit" | "vr";
+  rechargeDay?: number | null;
   limitCents: number | null;
   closingDay: number;
   dueDay: number;
@@ -199,6 +211,68 @@ export interface PixLoanItem {
   }>;
 }
 
+export interface BillingItemEntry {
+  modality: "card" | "pix_loan" | "one_off";
+  description: string;
+  amountCents: number;
+  detail?: string | null;
+}
+
+export interface BillingRecord {
+  id: string;
+  personName: string;
+  referenceMonth: string;
+  items: BillingItemEntry[];
+  totalAmountCents: number;
+  pixKey: string;
+  pixReceiverName: string;
+  pixBankName: string | null;
+  status: "PENDING" | "CONFIRMED";
+  confirmedAt: string | null;
+  confirmedIncomeId: string | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface BillingsResponse {
+  month: string;
+  pixConfig: {
+    pixKey: string;
+    pixReceiverName: string;
+    pixBankName: string;
+  };
+  pendingTotalCents: number;
+  items: BillingRecord[];
+  cardDebtsByPerson: Array<{
+    personId: string;
+    name: string;
+    groupType: string;
+    totalCents: number;
+    items: Array<{
+      installmentId: string;
+      description: string;
+      amountCents: number;
+      installmentNumber: number;
+      totalInstallments: number;
+      cardName: string;
+      purchaseDate: string;
+      dueDate: string;
+    }>;
+  }>;
+  pixLoansByPerson: Array<{
+    personName: string;
+    totalPendingCents: number;
+    items: Array<{
+      id: string;
+      description: string;
+      amountCents: number;
+      repaidCents: number;
+      pendingCents: number;
+      transferDate: string;
+    }>;
+  }>;
+}
+
 export interface ReportsResponse {
   panel: PanelType;
   month: string;
@@ -216,6 +290,37 @@ export interface ReportsResponse {
     name: string;
     groupType: string;
     totalCents: number;
+  }>;
+  creditDebtsByPerson?: Array<{
+    personId: string;
+    name: string;
+    groupType: string;
+    totalCents: number;
+    items: Array<{
+      installmentId: string;
+      description: string;
+      amountCents: number;
+      installmentNumber: number;
+      totalInstallments: number;
+      cardName: string;
+      purchaseDate: string;
+      dueDate: string;
+    }>;
+  }>;
+  pixLoansByPerson?: Array<{
+    personName: string;
+    totalLentCents: number;
+    totalRepaidCents: number;
+    totalPendingCents: number;
+    items: Array<{
+      id: string;
+      description: string;
+      amountCents: number;
+      repaidCents: number;
+      pendingCents: number;
+      transferDate: string;
+      status: "pending" | "partial" | "repaid";
+    }>;
   }>;
   monthlySeries: Array<{
     month: string;
@@ -462,6 +567,13 @@ export function useReportsQuery(month: string, months = 6, panel: PanelType = "m
   });
 }
 
+export function useBillingsQuery(month: string, panel: PanelType = "me") {
+  return useQuery({
+    queryKey: ["billings", month, panel],
+    queryFn: () => apiFetch<BillingsResponse>(`/api/billings?month=${month}&panel=${panel}`),
+  });
+}
+
 export function useApprovalsQuery(enabled = true) {
   return useQuery({
     queryKey: ["approvals"],
@@ -526,24 +638,33 @@ export function useAdminUsersQuery(enabled = true) {
   });
 }
 
+const ALL_FINANCE_KEYS = [
+  "dashboard",
+  "incomes",
+  "cash-expenses",
+  "cards",
+  "credit-purchases",
+  "invoices",
+  "invoice-detail",
+  "pix-loans",
+  "billings",
+  "reports",
+  "settings",
+  "family",
+  "approvals",
+  "notifications",
+  "family-messages",
+  "admin-invitations",
+  "admin-users",
+] as const;
+
 export function useInvalidateFinance() {
   const qc = useQueryClient();
-  return () => {
-    qc.invalidateQueries({ queryKey: ["dashboard"] });
-    qc.invalidateQueries({ queryKey: ["incomes"] });
-    qc.invalidateQueries({ queryKey: ["cash-expenses"] });
-    qc.invalidateQueries({ queryKey: ["cards"] });
-    qc.invalidateQueries({ queryKey: ["credit-purchases"] });
-    qc.invalidateQueries({ queryKey: ["invoices"] });
-    qc.invalidateQueries({ queryKey: ["invoice-detail"] });
-    qc.invalidateQueries({ queryKey: ["pix-loans"] });
-    qc.invalidateQueries({ queryKey: ["reports"] });
-    qc.invalidateQueries({ queryKey: ["settings"] });
-    qc.invalidateQueries({ queryKey: ["family"] });
-    qc.invalidateQueries({ queryKey: ["approvals"] });
-    qc.invalidateQueries({ queryKey: ["notifications"] });
-    qc.invalidateQueries({ queryKey: ["family-messages"] });
-    qc.invalidateQueries({ queryKey: ["admin-invitations"] });
-    qc.invalidateQueries({ queryKey: ["admin-users"] });
+  return (activeKeys?: string[]) => {
+    const activeSet = activeKeys ? new Set(activeKeys) : null;
+    for (const key of ALL_FINANCE_KEYS) {
+      const refetchType = !activeSet || activeSet.has(key) ? "active" : "none";
+      void qc.invalidateQueries({ queryKey: [key], refetchType });
+    }
   };
 }

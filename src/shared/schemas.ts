@@ -31,6 +31,7 @@ export const incomeInputSchema = z.object({
   receivedDate: isoDateSchema,
   referenceMonth: yearMonthSchema,
   notes: z.string().trim().max(500).optional().nullable(),
+  incomeType: z.enum(["regular", "vr"]).optional().default("regular"),
   isRecurring: z.boolean().optional().default(false),
   recurrenceMonths: z.number().int().min(1).max(36).optional().default(1),
 });
@@ -40,6 +41,7 @@ export const incomeUpdateSchema = z.object({
   amountCents: positiveCentsSchema,
   receivedDate: isoDateSchema,
   referenceMonth: yearMonthSchema,
+  incomeType: z.enum(["regular", "vr"]).optional().default("regular"),
   notes: z.string().trim().max(500).optional().nullable(),
 });
 
@@ -50,15 +52,19 @@ export const cashExpenseSchema = z.object({
   purchaseDate: isoDateSchema,
   paymentMethod: z.enum(["debit", "pix"]),
   notes: z.string().trim().max(500).optional().nullable(),
+  isRecurring: z.boolean().optional().default(false),
+  recurrenceMonths: z.number().int().min(1).max(36).optional().default(1),
 });
 
 export const creditCardSchema = z.object({
-  name: z.string().trim().min(2, "Informe o nome do cartão").max(80),
+  name: z.string().trim().max(80).optional().default(""),
   bankName: z.string().trim().min(2, "Informe o banco ou instituição").max(80),
-  identifier: z.string().trim().min(1, "Informe a identificação").max(30),
+  identifier: z.string().trim().max(30).optional().default(""),
+  cardType: z.enum(["credit", "vr"]).optional().default("credit"),
+  rechargeDay: z.number().int().min(1).max(31).optional().nullable(),
   limitCents: positiveCentsSchema.optional().nullable(),
-  closingDay: z.number().int().min(1).max(31),
-  dueDay: z.number().int().min(1).max(31),
+  closingDay: z.number().int().min(1).max(31).optional().nullable(),
+  dueDay: z.number().int().min(1).max(31).optional().default(1),
   isActive: z.boolean().optional().default(true),
 });
 
@@ -122,6 +128,26 @@ export const settingsSchema = z.object({
   theme: z.enum(["light", "dark", "system"]),
   profileName: z.string().trim().min(2).max(80).optional(),
   mosaGroupLabel: z.string().trim().min(2).max(50).optional(),
+});
+
+export const pixConfigSchema = z.object({
+  pixKey: z.string().trim().min(3, "Informe sua chave Pix").max(140),
+  pixReceiverName: z.string().trim().min(2, "Informe o nome do titular do Pix").max(100),
+  pixBankName: z.string().trim().max(80).optional().nullable(),
+});
+
+export const billingItemSchema = z.object({
+  modality: z.enum(["card", "pix_loan", "one_off"]),
+  description: z.string().trim().min(1, "Informe a descrição").max(160),
+  amountCents: positiveCentsSchema,
+  detail: z.string().trim().max(160).optional().nullable(),
+});
+
+export const billingCreateSchema = z.object({
+  personName: z.string().trim().min(2, "Informe o nome da pessoa cobrada").max(100),
+  referenceMonth: yearMonthSchema,
+  items: z.array(billingItemSchema).min(1, "Adicione pelo menos um item à cobrança").max(100),
+  notes: z.string().trim().max(500).optional().nullable(),
 });
 
 // ==================== CONVITES, FAMÍLIA, PAINÉIS, APROVAÇÕES E CHAT ====================

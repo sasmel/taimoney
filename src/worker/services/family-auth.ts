@@ -108,6 +108,12 @@ export async function resolvePanelContext(
     };
   }
 
+  const partnerPref = familyContext.partnerMember.historicalSharingPreference;
+  const partnerHistoricalMinCreatedAt =
+    partnerPref === "FROM_ACTIVATION"
+      ? familyContext.family.activatedAt || familyContext.family.createdAt
+      : null;
+
   if (panel === "shared") {
     return {
       ok: true,
@@ -116,20 +122,14 @@ export async function resolvePanelContext(
         scope: "SHARED",
         targetUserId: userId,
         familyId: familyContext.family.id,
-        canWriteDirectly: true,
-        historicalMinCreatedAt: null,
+        canWriteDirectly: false,
+        historicalMinCreatedAt: partnerHistoricalMinCreatedAt,
         familyContext,
       },
     };
   }
 
   // panel === "partner"
-  const partnerPref = familyContext.partnerMember.historicalSharingPreference;
-  const historicalMinCreatedAt =
-    partnerPref === "FROM_ACTIVATION"
-      ? familyContext.family.activatedAt || familyContext.family.createdAt
-      : null;
-
   return {
     ok: true,
     ctx: {
@@ -138,7 +138,7 @@ export async function resolvePanelContext(
       targetUserId: familyContext.partnerMember.userId,
       familyId: null,
       canWriteDirectly: false,
-      historicalMinCreatedAt,
+      historicalMinCreatedAt: partnerHistoricalMinCreatedAt,
       familyContext,
     },
   };

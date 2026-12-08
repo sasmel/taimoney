@@ -1,21 +1,17 @@
-import { useEffect } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowDownUp,
   BarChart3,
   Bell,
   CheckSquare,
   CreditCard,
-  FileText,
-  HandCoins,
-  HeartHandshake,
   LayoutDashboard,
   LogOut,
   MessageCircleHeart,
   Moon,
   Plus,
   Settings,
-  ShieldCheck,
   Sun,
   TrendingUp,
 } from "lucide-react";
@@ -34,26 +30,24 @@ import { cn } from "@/lib/utils";
 import { BrandLogo } from "./BrandLogo";
 import { MonthNavigator } from "./MonthNavigator";
 import { PanelBanner } from "./PanelBanner";
+import { getInitials, ProfileDrawer } from "./ProfileDrawer";
 import { PWAUpdatePrompt } from "./PWAUpdatePrompt";
 import { Button } from "./ui/Button";
 
 const BASE_NAV = [
   { to: "/", label: "Resumo", icon: LayoutDashboard },
-  { to: "/receitas", label: "Receitas", icon: TrendingUp },
-  { to: "/despesas", label: "Débito e Pix", icon: ArrowDownUp },
+  { to: "/despesas", label: "Débito ou Pix", icon: ArrowDownUp },
   { to: "/cartoes", label: "Cartões", icon: CreditCard },
-  { to: "/faturas", label: "Faturas", icon: FileText },
-  { to: "/pix-emprestados", label: "Pix Emprestados", icon: HandCoins },
+  { to: "/receitas", label: "Receitas", icon: TrendingUp },
   { to: "/relatorios", label: "Relatórios", icon: BarChart3 },
-  { to: "/familia", label: "Família", icon: HeartHandshake },
 ];
 
 const MOBILE_NAV = [
   { to: "/", label: "Resumo", icon: LayoutDashboard },
   { to: "/despesas", label: "Débito/Pix", icon: ArrowDownUp },
   { to: "/cartoes", label: "Cartões", icon: CreditCard },
-  { to: "/familia", label: "Família", icon: HeartHandshake },
-  { to: "/configuracoes", label: "Mais", icon: Settings },
+  { to: "/receitas", label: "Receitas", icon: TrendingUp },
+  { to: "/relatorios", label: "Relatórios", icon: BarChart3 },
 ];
 
 export function AppLayout() {
@@ -65,8 +59,12 @@ export function AppLayout() {
   const { data: familyData } = useFamilyQuery();
   const { data: notifData } = useNotificationsQuery();
 
+  const [profileOpen, setProfileOpen] = useState(false);
+
   const isFamilyActive = familyData?.state === "ACTIVE";
-  const isAdmin = settingsData?.user?.platformRole === "ADMIN";
+  const userName = settingsData?.user?.name || session?.user?.name || "Usuário";
+  const userEmail = settingsData?.user?.email || session?.user?.email || "";
+  const userImage = settingsData?.user?.image ?? session?.user?.image ?? null;
 
   const { data: approvalsData } = useApprovalsQuery(isFamilyActive);
   const { data: messagesData } = useFamilyMessagesQuery(isFamilyActive);
@@ -100,6 +98,7 @@ export function AppLayout() {
     (a) => a.direction === "received" && a.status === "PENDING",
   ).length;
   const unreadMessages = messagesData?.unreadCount || 0;
+  const profileBadgeCount = unreadNotifications + (isFamilyActive ? unreadMessages : 0);
 
   const navItems = [
     ...BASE_NAV,
@@ -121,10 +120,21 @@ export function AppLayout() {
       : []),
     { to: "/notificacoes", label: "Notificações", icon: Bell, badge: unreadNotifications },
     { to: "/configuracoes", label: "Configurações", icon: Settings },
-    ...(isAdmin ? [{ to: "/admin", label: "Administração", icon: ShieldCheck }] : []),
   ];
 
-  const currentNav = navItems.find((item) => item.to === location.pathname);
+  const currentNav =
+    navItems.find((item) => item.to === location.pathname) ||
+    (location.pathname === "/faturas"
+      ? { label: "Faturas" }
+      : location.pathname === "/familia"
+        ? { label: "Família" }
+        : location.pathname === "/cobrancas"
+          ? { label: "Cobranças" }
+          : location.pathname === "/pix-emprestados"
+            ? { label: "Pix Emprestados" }
+            : location.pathname === "/admin"
+              ? { label: "Administração" }
+              : undefined);
 
   return (
     <div className="min-h-screen bg-[var(--color-background)] text-[var(--color-text)]">
@@ -181,15 +191,29 @@ export function AppLayout() {
           </nav>
 
           <div className="border-t border-[var(--color-border)] p-3 space-y-2">
-            <div className="flex items-center justify-between rounded-2xl bg-[var(--color-pink-soft)] px-3 py-2.5">
-              <div className="min-w-0">
-                <p className="truncate text-xs font-bold text-[var(--color-text)]">
-                  {session?.user?.name || "Usuário"}
-                </p>
-                <p className="truncate text-[11px] text-[var(--color-text-muted)]">
-                  {session?.user?.email}
-                </p>
-              </div>
+            <div className="flex items-center justify-between gap-2 rounded-2xl bg-[var(--color-pink-soft)] px-3 py-2.5">
+              <button
+                type="button"
+                onClick={() => setProfileOpen(true)}
+                className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
+                title="Abrir perfil"
+              >
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--color-primary)]/40 bg-[var(--color-surface)] text-xs font-extrabold text-[var(--color-primary-strong)]">
+                  {userImage ? (
+                    <img src={userImage} alt={userName} className="h-full w-full object-cover" />
+                  ) : (
+                    getInitials(userName)
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-[var(--color-text)]">
+                    {userName}
+                  </p>
+                  <p className="truncate text-[11px] text-[var(--color-text-muted)]">
+                    {userEmail}
+                  </p>
+                </div>
+              </button>
               <button
                 type="button"
                 onClick={toggleTheme}
@@ -220,29 +244,41 @@ export function AppLayout() {
         <div className="flex min-w-0 flex-1 flex-col pb-20 md:pb-0">
           {/* Header Superior */}
           <header className="no-print sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface)]/95 px-4 py-3 backdrop-blur-xs md:px-6">
-            <div className="flex items-center gap-2.5">
-              <BrandLogo variant="symbol" className="h-9 md:hidden" />
-              <div>
-                <h1 className="font-display text-xl text-[var(--color-text)] md:text-2xl">
-                  {currentNav?.label || "Taimoney"}
-                </h1>
+            <div className="flex w-full items-center justify-between gap-2.5 md:w-auto">
+              <div className="flex items-center gap-2.5">
+                <BrandLogo variant="symbol" className="h-9 md:hidden" />
+                <div>
+                  <h1 className="font-display text-xl text-[var(--color-text)] md:text-2xl">
+                    {currentNav?.label || "Taimoney"}
+                  </h1>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 md:hidden">
+                <button
+                  type="button"
+                  onClick={() => setProfileOpen(true)}
+                  className="relative flex h-9 w-9 items-center justify-center rounded-full border-2 border-[var(--color-primary)]/60 bg-[var(--color-pink-soft)] text-xs font-extrabold text-[var(--color-primary-strong)] cursor-pointer transition-transform active:scale-95"
+                  aria-label="Abrir perfil do usuário"
+                >
+                  <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full">
+                    {userImage ? (
+                      <img src={userImage} alt={userName} className="h-full w-full object-cover" />
+                    ) : (
+                      getInitials(userName)
+                    )}
+                  </span>
+                  {profileBadgeCount > 0 && (
+                    <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--color-secondary)] px-1 text-[10px] font-extrabold text-[#352630] shadow-xs">
+                      {profileBadgeCount}
+                    </span>
+                  )}
+                </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex w-full items-center justify-between gap-2 md:w-auto md:justify-end">
               <MonthNavigator />
-              <Link
-                to="/notificacoes"
-                className="relative rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-[var(--color-text)] hover:bg-[var(--color-pink-soft)]"
-                aria-label="Notificações"
-              >
-                <Bell className="h-4 w-4 text-[var(--color-primary)]" />
-                {unreadNotifications > 0 && (
-                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--color-secondary)] px-1 text-[10px] font-extrabold text-[#352630]">
-                    {unreadNotifications}
-                  </span>
-                )}
-              </Link>
               <Button
                 size="sm"
                 className="hidden sm:inline-flex"
@@ -253,56 +289,48 @@ export function AppLayout() {
               </Button>
               <button
                 type="button"
-                onClick={toggleTheme}
-                className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-[var(--color-text)] hover:bg-[var(--color-pink-soft)] md:hidden cursor-pointer"
-                aria-label="Alternar tema"
+                onClick={() => setProfileOpen(true)}
+                className="relative hidden h-9 w-9 items-center justify-center rounded-full border-2 border-[var(--color-primary)]/60 bg-[var(--color-pink-soft)] text-xs font-extrabold text-[var(--color-primary-strong)] cursor-pointer transition-transform hover:scale-105 md:inline-flex"
+                aria-label="Abrir perfil do usuário"
+                title="Perfil"
               >
-                {resolvedTheme === "dark" ? (
-                  <Sun className="h-4 w-4 text-[var(--color-secondary)]" />
-                ) : (
-                  <Moon className="h-4 w-4 text-[var(--color-primary)]" />
+                <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full">
+                  {userImage ? (
+                    <img src={userImage} alt={userName} className="h-full w-full object-cover" />
+                  ) : (
+                    getInitials(userName)
+                  )}
+                </span>
+                {profileBadgeCount > 0 && (
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--color-secondary)] px-1 text-[10px] font-extrabold text-[#352630] shadow-xs">
+                    {profileBadgeCount}
+                  </span>
                 )}
               </button>
             </div>
           </header>
 
-          {/* Atalhos secundários no mobile */}
-          <div className="no-print flex items-center gap-1.5 overflow-x-auto border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2 md:hidden">
-            {[
-              { to: "/receitas", label: "Receitas" },
-              { to: "/faturas", label: "Faturas" },
-              { to: "/pix-emprestados", label: "Pix Emprestados" },
-              { to: "/relatorios", label: "Relatórios" },
-              ...(isFamilyActive
-                ? [
-                    {
-                      to: "/solicitacoes",
-                      label: `Solicitações${pendingReceivedApprovals ? ` (${pendingReceivedApprovals})` : ""}`,
-                    },
-                    {
-                      to: "/recadinhos",
-                      label: `Recadinhos${unreadMessages ? ` (${unreadMessages})` : ""}`,
-                    },
-                  ]
-                : []),
-              ...(isAdmin ? [{ to: "/admin", label: "Admin" }] : []),
-            ].map((sub) => (
+          {/* Mini chip de Solicitações no mobile (quando família ativa) */}
+          {isFamilyActive && (
+            <div className="no-print flex items-center gap-2 overflow-x-auto px-4 pt-2.5 pb-1 md:hidden">
               <NavLink
-                key={sub.to}
-                to={sub.to}
+                to="/solicitacoes"
                 className={({ isActive }) =>
                   cn(
-                    "shrink-0 rounded-full px-3.5 py-1 text-xs font-bold transition-colors",
+                    "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs transition-colors",
                     isActive
-                      ? "bg-[var(--color-secondary)] text-[#352630] border border-[#cfe35b]"
-                      : "bg-[var(--color-pink-soft)] text-[var(--color-text-muted)]",
+                      ? "border-[var(--color-primary)]/40 bg-[var(--color-pink-soft)] font-bold text-[var(--color-primary-strong)]"
+                      : "border-[var(--color-border)] bg-transparent font-semibold text-[var(--color-text-muted)] hover:text-[var(--color-text)]",
                   )
                 }
               >
-                {sub.label}
+                <span>Solicitações</span>
+                {pendingReceivedApprovals > 0 && (
+                  <span className="text-[11px] opacity-90">{pendingReceivedApprovals}</span>
+                )}
               </NavLink>
-            ))}
-          </div>
+            </div>
+          )}
 
           <main className="mx-auto w-full max-w-7xl flex-1 p-4 md:p-6">
             <PanelBanner />
@@ -310,6 +338,20 @@ export function AppLayout() {
           </main>
         </div>
       </div>
+
+      {/* Aba lateral de Perfil do Usuário */}
+      <ProfileDrawer
+        open={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        userName={userName}
+        userEmail={userEmail}
+        userImage={userImage}
+        isFamilyActive={isFamilyActive}
+        unreadNotifications={unreadNotifications}
+        unreadMessages={unreadMessages}
+        pendingReceivedApprovals={pendingReceivedApprovals}
+        onLogout={handleLogout}
+      />
 
       {/* Navegação Inferior Mobile */}
       <nav

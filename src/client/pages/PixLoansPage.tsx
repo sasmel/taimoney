@@ -34,6 +34,7 @@ export function PixLoansPage() {
   const { month, timezone } = useMonth();
   const { panel } = usePanel();
   const isPartnerPanel = panel === "partner";
+  const isSharedPanel = panel === "shared";
   const toast = useToast();
   const invalidate = useInvalidateFinance();
 
@@ -201,7 +202,7 @@ export function PixLoansPage() {
           </p>
         </div>
 
-        {!isPartnerPanel && (
+        {!isPartnerPanel && !isSharedPanel && (
           <Button onClick={openCreate}>
             <Plus className="h-4 w-4" />
             Novo empréstimo Pix

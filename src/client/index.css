@@ -87,12 +87,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+.print-only {
+  display: none;
+}
+
 @media print {
   aside,
   nav,
   header,
   .no-print {
     display: none !important;
+  }
+
+  .print-only {
+    display: flex !important;
   }
 
   main {
@@ -104,5 +112,7 @@
   body {
     background: #ffffff !important;
     color: #352630 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 }

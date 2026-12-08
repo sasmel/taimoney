@@ -44,6 +44,7 @@ export function InvoicesPage() {
   const { month, timezone } = useMonth();
   const { panel } = usePanel();
   const isPartnerPanel = panel === "partner";
+  const isSharedPanel = panel === "shared";
   const [searchParams] = useSearchParams();
   const toast = useToast();
   const invalidate = useInvalidateFinance();
@@ -370,7 +371,7 @@ export function InvoicesPage() {
                       )}
                     </div>
 
-                    {!isPartnerPanel && (
+                    {!isPartnerPanel && !isSharedPanel && (
                       <div className="flex flex-wrap gap-2">
                         <Button size="sm" variant="outline" onClick={() => setAdjModalOpen(true)}>
                           <Plus className="h-3.5 w-3.5" />

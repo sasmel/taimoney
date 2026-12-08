@@ -26,7 +26,7 @@ export function AdminPage() {
 
   const [invitedName, setInvitedName] = useState("");
   const [invitedEmail, setInvitedEmail] = useState("");
-  const [expiresInHours, setExpiresInHours] = useState(72);
+  const [expiresInHours, setExpiresInHours] = useState("72");
   const [generatedLink, setGeneratedLink] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -42,6 +42,11 @@ export function AdminPage() {
 
   const handleCreateInvite = async (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedHours = Number(expiresInHours);
+    if (!expiresInHours || !Number.isInteger(parsedHours) || parsedHours < 1 || parsedHours > 720) {
+      toast.error("Informe uma validade entre 1 e 720 horas.");
+      return;
+    }
     setSubmitting(true);
     setGeneratedLink(null);
     try {
@@ -53,7 +58,7 @@ export function AdminPage() {
         body: JSON.stringify({
           invitedName: invitedName.trim(),
           invitedEmail: invitedEmail.trim(),
-          expiresInHours,
+          expiresInHours: parsedHours,
         }),
       });
       setInvitedName("");
@@ -165,11 +170,11 @@ export function AdminPage() {
           />
           <Input
             label="Validade (horas)"
-            type="number"
-            min={1}
-            max={720}
+            type="text"
+            inputMode="numeric"
+            placeholder="72"
             value={expiresInHours}
-            onChange={(e) => setExpiresInHours(Number(e.target.value) || 72)}
+            onChange={(e) => setExpiresInHours(e.target.value.replace(/\D/g, ""))}
             required
           />
           <Button type="submit" disabled={submitting}>
