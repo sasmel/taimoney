@@ -13,6 +13,8 @@ import { type ThemeMode, useTheme } from "@/contexts/ThemeContext";
 import { useInvalidateFinance, useSettingsQuery } from "@/hooks/useAppQueries";
 import { apiFetch } from "@/lib/api";
 import { signOut } from "@/lib/auth-client";
+import { AdminPage } from "./AdminPage";
+import { FamilyPage } from "./FamilyPage";
 
 const TIMEZONES = [
   { value: "America/Bahia", label: "America/Bahia (Bahia / Nordeste)" },
@@ -55,6 +57,8 @@ export function SettingsPage() {
   // Exclusão de conta
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [activeTab, setActiveTab] = useState<"settings" | "family" | "admin">("settings");
+  const isAdmin = data?.user?.platformRole === "ADMIN";
 
   useEffect(() => {
     if (data?.profile) setProfileName(data.profile.name);
@@ -186,6 +190,50 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-[var(--color-pink-soft)] p-1 w-fit">
+        <button
+          type="button"
+          onClick={() => setActiveTab("settings")}
+          className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+            activeTab === "settings"
+              ? "bg-[var(--color-primary)] text-[var(--color-primary-ink)] shadow-xs"
+              : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+          }`}
+        >
+          Configurações
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("family")}
+          className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+            activeTab === "family"
+              ? "bg-[var(--color-primary)] text-[var(--color-primary-ink)] shadow-xs"
+              : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+          }`}
+        >
+          Família
+        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("admin")}
+            className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              activeTab === "admin"
+                ? "bg-[var(--color-primary)] text-[var(--color-primary-ink)] shadow-xs"
+                : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+            }`}
+          >
+            Admin
+          </button>
+        )}
+      </div>
+
+      {activeTab === "family" ? (
+        <FamilyPage />
+      ) : isAdmin && activeTab === "admin" ? (
+        <AdminPage />
+      ) : (
+      <>
       <div>
         <h2 className="font-display text-xl text-[var(--color-text)]">Configurações</h2>
         <p className="text-xs text-[var(--color-text-muted)]">
@@ -405,6 +453,8 @@ export function SettingsPage() {
           </div>
         </form>
       </Dialog>
+      </>
+      )}
     </div>
   );
 }

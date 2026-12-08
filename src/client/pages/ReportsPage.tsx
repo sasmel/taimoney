@@ -70,6 +70,27 @@ export function ReportsPage() {
 
   return (
     <div className="space-y-6">
+      {/* Cabeçalho oficial com logotipo para Impressão / PDF */}
+      <div className="print-only items-center justify-between border-b-2 border-[#FF5097] pb-4 mb-4">
+        <div className="flex items-center gap-3">
+          <img
+            src="/branding/taimoney-logo-light.svg"
+            alt="Taimoney"
+            className="h-14 w-auto object-contain"
+          />
+          <div>
+            <p className="font-display text-lg text-[#352630]">Relatório Financeiro</p>
+            <p className="text-xs font-semibold text-[#796B74]">
+              Referência: {formatMonthBR(month)}
+            </p>
+          </div>
+        </div>
+        <div className="text-right text-[11px] text-[#796B74]">
+          <p className="font-bold text-[#352630]">Taimoney®</p>
+          <p>Emitido em {new Date().toLocaleDateString("pt-BR")}</p>
+        </div>
+      </div>
+
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h2 className="font-display text-xl text-[var(--color-text)]">
@@ -282,6 +303,135 @@ export function ReportsPage() {
         </Card>
       </div>
 
+      {/* Relatórios detalhados por pessoa: Dívidas no cartão & Empréstimos de Pix */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Dívidas no cartão por responsável ({formatMonthBR(month)})</CardTitle>
+            {(data.creditDebtsByPerson || []).length > 0 && (
+              <Badge variant="pink">
+                Total:{" "}
+                {formatBRL(
+                  (data.creditDebtsByPerson || []).reduce((sum, g) => sum + g.totalCents, 0),
+                )}
+              </Badge>
+            )}
+          </CardHeader>
+          {!data.creditDebtsByPerson || data.creditDebtsByPerson.length === 0 ? (
+            <p className="py-6 text-center text-xs text-[var(--color-text-muted)]">
+              Nenhuma compra de terceiros no cartão vencendo em {formatMonthBR(month)}.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {data.creditDebtsByPerson.map((group) => (
+                <div
+                  key={group.personId}
+                  className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-pink-soft)]/50 p-3.5"
+                >
+                  <div className="mb-2 flex items-center justify-between border-b border-[var(--color-border)] pb-2">
+                    <span className="font-display text-base text-[var(--color-text)]">
+                      {group.name}
+                    </span>
+                    <span className="text-sm font-extrabold tabular-nums text-[var(--color-primary-strong)]">
+                      {formatBRL(group.totalCents)}
+                    </span>
+                  </div>
+                  <ul className="space-y-2 text-xs">
+                    {group.items.map((item) => (
+                      <li
+                        key={item.installmentId}
+                        className="flex items-start justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold text-[var(--color-text)]">
+                            {item.description}
+                            {item.totalInstallments > 1
+                              ? ` (${item.installmentNumber}/${item.totalInstallments})`
+                              : ""}
+                          </p>
+                          <p className="text-[11px] text-[var(--color-text-muted)]">
+                            {item.cardName} · Compra em {formatDateBR(item.purchaseDate)}
+                          </p>
+                        </div>
+                        <span className="shrink-0 font-extrabold tabular-nums text-[var(--color-text)]">
+                          {formatBRL(item.amountCents)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Relatório de empréstimos de Pix</CardTitle>
+            {(data.pixLoansByPerson || []).length > 0 && (
+              <Badge variant="lime">
+                Pendente:{" "}
+                {formatBRL(
+                  (data.pixLoansByPerson || []).reduce((sum, g) => sum + g.totalPendingCents, 0),
+                )}
+              </Badge>
+            )}
+          </CardHeader>
+          {!data.pixLoansByPerson || data.pixLoansByPerson.length === 0 ? (
+            <p className="py-6 text-center text-xs text-[var(--color-text-muted)]">
+              Nenhum empréstimo via Pix registrado até o momento.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {data.pixLoansByPerson.map((group) => (
+                <div
+                  key={group.personName}
+                  className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-lime-soft)]/50 p-3.5"
+                >
+                  <div className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--color-border)] pb-2">
+                    <span className="font-display text-base text-[var(--color-text)]">
+                      {group.personName}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Badge variant={group.totalPendingCents === 0 ? "lime" : "amber"}>
+                        {group.totalPendingCents === 0
+                          ? "Quitado"
+                          : `Falta ${formatBRL(group.totalPendingCents)}`}
+                      </Badge>
+                    </div>
+                  </div>
+                  <ul className="space-y-2 text-xs">
+                    {group.items.map((item) => (
+                      <li key={item.id} className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-bold text-[var(--color-text)]">{item.description}</p>
+                          <p className="text-[11px] text-[var(--color-text-muted)]">
+                            {formatDateBR(item.transferDate)}
+                            {item.repaidCents > 0
+                              ? ` · Devolvido ${formatBRL(item.repaidCents)}`
+                              : ""}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <span className="font-extrabold tabular-nums text-[var(--color-text)]">
+                            {formatBRL(item.amountCents)}
+                          </span>
+                          {item.status === "partial" && (
+                            <p className="text-[10px] font-bold text-[var(--color-primary-strong)] tabular-nums">
+                              Resta {formatBRL(item.pendingCents)}
+                            </p>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
+
       {/* Faturas do mês e Parcelas futuras detalhadas */}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
@@ -350,6 +500,20 @@ export function ReportsPage() {
             </div>
           )}
         </Card>
+      </div>
+
+      {/* Rodapé de marca registrada apenas no PDF / Impressão */}
+      <div className="print-only items-center justify-between border-t border-[#F0E5EB] pt-3 mt-6 text-[11px] text-[#796B74]">
+        <div className="flex items-center gap-2">
+          <img
+            src="/branding/taimoney-symbol.svg"
+            alt="Taimoney"
+            className="h-5 w-5 object-contain"
+          />
+          <span className="font-bold text-[#352630]">Taimoney®</span>
+          <span>— Controle Financeiro Pessoal</span>
+        </div>
+        <span>Relatório de {formatMonthBR(month)}</span>
       </div>
     </div>
   );

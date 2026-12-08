@@ -44,6 +44,14 @@ cardsRoutes.post("/", async (c) => {
   }
 
   const now = new Date().toISOString();
+  const resolvedName = parsed.data.name?.trim() || parsed.data.bankName;
+  const resolvedIdentifier = parsed.data.identifier?.trim() || "";
+  const resolvedDueDay = parsed.data.cardType === "vr" ? 1 : parsed.data.dueDay;
+  const resolvedClosingDay =
+    parsed.data.cardType === "vr"
+      ? 31
+      : (parsed.data.closingDay ?? (resolvedDueDay > 7 ? resolvedDueDay - 7 : Math.min(28, resolvedDueDay + 21)));
+
   const row = {
     id: crypto.randomUUID(),
     userId: user.id,
@@ -52,12 +60,14 @@ cardsRoutes.post("/", async (c) => {
     familyId: ctx.familyId,
     createdByUserId: user.id,
     updatedByUserId: user.id,
-    name: parsed.data.name,
+    name: resolvedName,
     bankName: parsed.data.bankName,
-    identifier: parsed.data.identifier,
+    identifier: resolvedIdentifier,
+    cardType: parsed.data.cardType,
+    rechargeDay: parsed.data.cardType === "vr" ? (parsed.data.rechargeDay ?? null) : null,
     limitCents: parsed.data.limitCents ?? null,
-    closingDay: parsed.data.closingDay,
-    dueDay: parsed.data.dueDay,
+    closingDay: resolvedClosingDay,
+    dueDay: resolvedDueDay,
     isActive: parsed.data.isActive,
     createdAt: now,
     updatedAt: now,
@@ -96,15 +106,25 @@ cardsRoutes.put("/:id", async (c) => {
   }
 
   const now = new Date().toISOString();
+  const resolvedName = parsed.data.name?.trim() || parsed.data.bankName;
+  const resolvedIdentifier = parsed.data.identifier?.trim() || "";
+  const resolvedDueDay = parsed.data.cardType === "vr" ? 1 : parsed.data.dueDay;
+  const resolvedClosingDay =
+    parsed.data.cardType === "vr"
+      ? 31
+      : (parsed.data.closingDay ?? (resolvedDueDay > 7 ? resolvedDueDay - 7 : Math.min(28, resolvedDueDay + 21)));
+
   await db
     .update(creditCards)
     .set({
-      name: parsed.data.name,
+      name: resolvedName,
       bankName: parsed.data.bankName,
-      identifier: parsed.data.identifier,
+      identifier: resolvedIdentifier,
+      cardType: parsed.data.cardType,
+      rechargeDay: parsed.data.cardType === "vr" ? (parsed.data.rechargeDay ?? null) : null,
       limitCents: parsed.data.limitCents ?? null,
-      closingDay: parsed.data.closingDay,
-      dueDay: parsed.data.dueDay,
+      closingDay: resolvedClosingDay,
+      dueDay: resolvedDueDay,
       isActive: parsed.data.isActive,
       updatedByUserId: user.id,
       updatedAt: now,
@@ -114,6 +134,7 @@ cardsRoutes.put("/:id", async (c) => {
   const updated = await db.select().from(creditCards).where(eq(creditCards.id, id)).get();
   if (
     updated &&
+    updated.cardType !== "vr" &&
     (existing.closingDay !== updated.closingDay || existing.dueDay !== updated.dueDay)
   ) {
     await recalculateCardInvoices(db, updated);

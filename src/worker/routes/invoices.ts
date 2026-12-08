@@ -153,7 +153,9 @@ invoicesRoutes.get("/", async (c) => {
     adjByInvoice.set(adj.invoiceId, arr);
   }
 
-  const items = invRows.map((inv) => {
+  const items = invRows
+    .filter((inv) => cardMap.get(inv.cardId)?.cardType !== "vr")
+    .map((inv) => {
     const card = cardMap.get(inv.cardId);
     const invInsts = instByInvoice.get(inv.id) || [];
     const invAdjs = adjByInvoice.get(inv.id) || [];

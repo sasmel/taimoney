@@ -34,7 +34,7 @@ export function PanelBanner() {
               Painel conjunto · {familyData.family?.name}
             </Badge>
             <span className="text-xs text-[var(--color-text-muted)]">
-              Movimentações compartilhadas entre você e {partnerName}
+              Soma automática das receitas e despesas de você e {partnerName}
             </span>
           </>
         )}

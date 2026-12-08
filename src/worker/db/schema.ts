@@ -290,6 +290,9 @@ export const financialSettings = sqliteTable("financial_settings", {
   timezone: text("timezone").notNull().default("America/Bahia"),
   theme: text("theme").notNull().default("system"),
   mosaGroupLabel: text("mosa_group_label").notNull().default("Gastos de Mozi"),
+  pixKey: text("pix_key"),
+  pixReceiverName: text("pix_receiver_name"),
+  pixBankName: text("pix_bank_name"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
@@ -350,6 +353,7 @@ export const incomes = sqliteTable(
     amountCents: integer("amount_cents").notNull(),
     receivedDate: text("received_date").notNull(),
     referenceMonth: text("reference_month").notNull(), // YYYY-MM
+    incomeType: text("income_type").notNull().default("regular"), // 'regular' | 'vr'
     notes: text("notes"),
     isRecurring: integer("is_recurring", { mode: "boolean" }).notNull().default(false),
     recurrenceGroupId: text("recurrence_group_id"),
@@ -385,6 +389,8 @@ export const cashExpenses = sqliteTable(
     purchaseMonth: text("purchase_month").notNull(), // YYYY-MM
     paymentMethod: text("payment_method").notNull(), // 'debit' | 'pix'
     notes: text("notes"),
+    isRecurring: integer("is_recurring", { mode: "boolean" }).notNull().default(false),
+    recurrenceGroupId: text("recurrence_group_id"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
@@ -412,6 +418,8 @@ export const creditCards = sqliteTable(
     name: text("name").notNull(),
     bankName: text("bank_name").notNull(),
     identifier: text("identifier").notNull(),
+    cardType: text("card_type").notNull().default("credit"), // 'credit' | 'vr'
+    rechargeDay: integer("recharge_day"),
     limitCents: integer("limit_cents"),
     closingDay: integer("closing_day").notNull(),
     dueDay: integer("due_day").notNull(),
@@ -619,6 +627,40 @@ export const loanRepayments = sqliteTable(
   ],
 );
 
+export const billings = sqliteTable(
+  "billings",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => financialProfiles.id, { onDelete: "cascade" }),
+    scope: text("scope").notNull().default("PERSONAL"),
+    familyId: text("family_id").references(() => familyGroups.id, { onDelete: "set null" }),
+    personName: text("person_name").notNull(),
+    referenceMonth: text("reference_month").notNull(),
+    itemsJson: text("items_json").notNull(),
+    totalAmountCents: integer("total_amount_cents").notNull(),
+    pixKey: text("pix_key").notNull(),
+    pixReceiverName: text("pix_receiver_name").notNull(),
+    pixBankName: text("pix_bank_name"),
+    status: text("status").notNull().default("PENDING"), // 'PENDING' | 'CONFIRMED'
+    confirmedAt: text("confirmed_at"),
+    confirmedIncomeId: text("confirmed_income_id").references(() => incomes.id, {
+      onDelete: "set null",
+    }),
+    notes: text("notes"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    index("idx_billings_user_month").on(table.userId, table.referenceMonth),
+    index("idx_billings_user_status").on(table.userId, table.status),
+  ],
+);
+
 export const schema = {
   user,
   session,
@@ -646,4 +688,5 @@ export const schema = {
   invoiceAdjustments,
   pixLoans,
   loanRepayments,
+  billings,
 };

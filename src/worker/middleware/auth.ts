@@ -11,6 +11,7 @@ export interface AppVariables {
     id: string;
     name: string;
     email: string;
+    image: string | null;
     platformRole: "USER" | "ADMIN";
     isDisabled: boolean;
   };
@@ -46,6 +47,7 @@ export const requireAuth = createMiddleware<{ Bindings: Env; Variables: AppVaria
         id: userTable.id,
         name: userTable.name,
         email: userTable.email,
+        image: userTable.image,
         platformRole: userTable.platformRole,
         isDisabled: userTable.isDisabled,
       })
@@ -87,6 +89,7 @@ export const requireAuth = createMiddleware<{ Bindings: Env; Variables: AppVaria
       id: dbUser.id,
       name: dbUser.name,
       email: dbUser.email,
+      image: dbUser.image ?? null,
       platformRole: effectiveRole,
       isDisabled: dbUser.isDisabled,
     });

@@ -9,6 +9,7 @@ import {
   financialProfiles,
   financialSettings,
   people,
+  user as userTable,
 } from "../db/schema";
 import type { AppVariables } from "../middleware/auth";
 
@@ -99,6 +100,77 @@ settingsRoutes.patch("/", async (c) => {
     .get();
 
   return c.json({ settings: updated });
+});
+
+settingsRoutes.patch("/profile", async (c) => {
+  const db = c.get("db");
+  const currentUser = c.get("user");
+
+  const body = (await c.req.json().catch(() => null)) as {
+    name?: unknown;
+    image?: unknown;
+  } | null;
+
+  if (!body || typeof body !== "object") {
+    return c.json({ error: "Dados de perfil inválidos." }, 400);
+  }
+
+  const updates: { name?: string; image?: string | null; updatedAt: Date } = {
+    updatedAt: new Date(),
+  };
+
+  if (body.name !== undefined) {
+    if (typeof body.name !== "string" || body.name.trim().length < 2 || body.name.trim().length > 120) {
+      return c.json({ error: "O nome deve ter entre 2 e 120 caracteres." }, 400);
+    }
+    updates.name = body.name.trim();
+  }
+
+  if (body.image !== undefined) {
+    if (body.image === null || body.image === "") {
+      updates.image = null;
+    } else if (typeof body.image === "string") {
+      const trimmed = body.image.trim();
+      const isValidDataUrl = /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(trimmed);
+      const isValidHttps = /^https:\/\//i.test(trimmed);
+      if (!isValidDataUrl && !isValidHttps) {
+        return c.json({ error: "Formato de imagem inválido." }, 400);
+      }
+      if (trimmed.length > 600_000) {
+        return c.json({ error: "A imagem é muito grande. Escolha uma foto menor." }, 400);
+      }
+      updates.image = trimmed;
+    } else {
+      return c.json({ error: "Formato de imagem inválido." }, 400);
+    }
+  }
+
+  await db
+    .update(userTable)
+    .set(updates)
+    .where(eq(userTable.id, currentUser.id));
+
+  const updated = await db
+    .select({
+      id: userTable.id,
+      name: userTable.name,
+      email: userTable.email,
+      image: userTable.image,
+      platformRole: userTable.platformRole,
+      isDisabled: userTable.isDisabled,
+    })
+    .from(userTable)
+    .where(eq(userTable.id, currentUser.id))
+    .get();
+
+  return c.json({
+    user: updated
+      ? {
+          ...updated,
+          platformRole: currentUser.platformRole,
+        }
+      : currentUser,
+  });
 });
 
 settingsRoutes.post("/people", async (c) => {

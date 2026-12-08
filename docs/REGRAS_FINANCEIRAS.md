@@ -62,7 +62,7 @@ Dado `purchaseDate = (Y, M, D)`, `closingDay` e `dueDay`:
 ## 4. Conferência e Pagamento de Fatura
 
 - **Total calculado:** soma das parcelas vinculadas à fatura + soma dos ajustes manuais (`invoice_adjustments`, positivos para encargos ou negativos para estornos/descontos).
-- **Separação por responsável:** cada compra vincula-se a uma pessoa (`people`) pertencente a um grupo (`self` = Meus gastos, `mosa` = Gastos de Mosa, `other` = Outras pessoas), exibindo os subtotais na fatura.
+- **Separação por responsável:** cada compra vincula-se a uma pessoa (`people`) pertencente a um grupo (`self` = Meus gastos, `mosa` = Gastos de Mozi, `other` = Outras pessoas), exibindo os subtotais na fatura.
 - **Comparação com o banco:**
   $$\text{Diferença} = \text{Total calculado pelo Taimoney} - \text{Total informado pelo banco}$$
 - **Sem duplicidade ao pagar:** marcar uma fatura como paga registra `paid_at`, `paid_amount_cents` e `payment_notes`, alterando o status para `paid`. O impacto financeiro continua contabilizado exclusivamente uma vez pelo vencimento da fatura.
