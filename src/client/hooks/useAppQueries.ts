@@ -54,6 +54,22 @@ export interface DashboardResponse {
     balanceCents: number;
     hasVr: boolean;
   };
+  thirdPartyCardSummary?: {
+    pendingCents: number;
+    paidCents: number;
+    assumedCents: number;
+    totalCents: number;
+  };
+  thirdPartyCardByPerson?: Array<{
+    personId: string;
+    personName: string;
+    totalCents: number;
+    pendingCents: number;
+    paidCents: number;
+    assumedCents: number;
+    itemCount: number;
+    status: "PENDING" | "PAID" | "ASSUMED" | "MIXED";
+  }>;
   recentCash: Array<{
     id: string;
     kind: "debit" | "pix";
@@ -216,6 +232,7 @@ export interface BillingItemEntry {
   description: string;
   amountCents: number;
   detail?: string | null;
+  debtorName?: string | null;
 }
 
 export interface BillingRecord {
@@ -236,6 +253,7 @@ export interface BillingRecord {
 
 export interface BillingsResponse {
   month: string;
+  cardScope?: "all" | "month";
   pixConfig: {
     pixKey: string;
     pixReceiverName: string;
@@ -243,6 +261,11 @@ export interface BillingsResponse {
   };
   pendingTotalCents: number;
   items: BillingRecord[];
+  registeredPeople?: Array<{
+    id: string;
+    name: string;
+    groupType: string;
+  }>;
   cardDebtsByPerson: Array<{
     personId: string;
     name: string;
@@ -257,6 +280,7 @@ export interface BillingsResponse {
       cardName: string;
       purchaseDate: string;
       dueDate: string;
+      dueMonth?: string;
     }>;
   }>;
   pixLoansByPerson: Array<{
@@ -567,10 +591,17 @@ export function useReportsQuery(month: string, months = 6, panel: PanelType = "m
   });
 }
 
-export function useBillingsQuery(month: string, panel: PanelType = "me") {
+export function useBillingsQuery(
+  month: string,
+  panel: PanelType = "me",
+  cardScope: "all" | "month" = "all",
+) {
   return useQuery({
-    queryKey: ["billings", month, panel],
-    queryFn: () => apiFetch<BillingsResponse>(`/api/billings?month=${month}&panel=${panel}`),
+    queryKey: ["billings", month, panel, cardScope],
+    queryFn: () =>
+      apiFetch<BillingsResponse>(
+        `/api/billings?month=${month}&panel=${panel}&cardScope=${cardScope}`,
+      ),
   });
 }
 

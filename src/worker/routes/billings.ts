@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   billingCreateSchema,
@@ -48,6 +48,7 @@ billingsRoutes.get("/", async (c) => {
     return c.json({ error: "Mês inválido." }, 400);
   }
   const month = parsedMonth.data;
+  const cardScope = c.req.query("cardScope") === "month" ? "month" : "all";
 
   const memberIds = ctx.familyContext
     ? [ctx.familyContext.myMember.userId, ctx.familyContext.partnerMember.userId]
@@ -56,7 +57,7 @@ billingsRoutes.get("/", async (c) => {
   const [
     settingsRow,
     billingRows,
-    monthInsts,
+    scopedInsts,
     allPurchases,
     cards,
     peopleRows,
@@ -70,11 +71,28 @@ billingsRoutes.get("/", async (c) => {
       .where(and(eq(billings.userId, user.id), buildScopeFilter(billings, ctx)))
       .orderBy(desc(billings.createdAt))
       .all(),
-    db
-      .select()
-      .from(installments)
-      .where(and(buildScopeFilter(installments, ctx), eq(installments.dueMonth, month)))
-      .all(),
+    cardScope === "month"
+      ? db
+          .select()
+          .from(installments)
+          .where(
+            and(
+              buildScopeFilter(installments, ctx),
+              eq(installments.dueMonth, month),
+              ne(installments.thirdPartyStatus, "PAID"),
+            ),
+          )
+          .all()
+      : db
+          .select()
+          .from(installments)
+          .where(
+            and(
+              buildScopeFilter(installments, ctx),
+              ne(installments.thirdPartyStatus, "PAID"),
+            ),
+          )
+          .all(),
     db.select().from(creditPurchases).where(buildScopeFilter(creditPurchases, ctx)).all(),
     db.select().from(creditCards).where(buildScopeFilter(creditCards, ctx)).all(),
     db.select().from(people).where(inArray(people.userId, memberIds)).all(),
@@ -87,7 +105,12 @@ billingsRoutes.get("/", async (c) => {
   const purchaseMap = new Map(allPurchases.map((p) => [p.id, p]));
   const personMap = new Map(peopleRows.map((p) => [p.id, p]));
 
-  // Mesmo agrupamento de dívidas no cartão por responsável usado nos Relatórios
+  const registeredPeople = peopleRows
+    .filter((p) => p.groupType !== "self")
+    .map((p) => ({ id: p.id, name: p.name, groupType: p.groupType }))
+    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+
+  // Agrupamento de dívidas no cartão por responsável (todas em aberto ou só do mês selecionado)
   const debtsByPersonMap = new Map<
     string,
     {
@@ -104,11 +127,12 @@ billingsRoutes.get("/", async (c) => {
         cardName: string;
         purchaseDate: string;
         dueDate: string;
+        dueMonth: string;
       }>;
     }
   >();
 
-  for (const inst of monthInsts) {
+  for (const inst of scopedInsts) {
     const purchase = purchaseMap.get(inst.purchaseId);
     if (!purchase || vrCardIds.has(purchase.cardId)) continue;
     const person = personMap.get(purchase.personId);
@@ -131,6 +155,7 @@ billingsRoutes.get("/", async (c) => {
       cardName: cardMap.get(purchase.cardId)?.name || "Cartão",
       purchaseDate: purchase.purchaseDate,
       dueDate: inst.dueDate,
+      dueMonth: inst.dueMonth,
     });
     debtsByPersonMap.set(person.id, entry);
   }
@@ -138,7 +163,10 @@ billingsRoutes.get("/", async (c) => {
   const cardDebtsByPerson = Array.from(debtsByPersonMap.values())
     .map((group) => ({
       ...group,
-      items: group.items.sort((a, b) => a.purchaseDate.localeCompare(b.purchaseDate)),
+      items: group.items.sort(
+        (a, b) =>
+          a.dueDate.localeCompare(b.dueDate) || a.purchaseDate.localeCompare(b.purchaseDate),
+      ),
     }))
     .sort((a, b) => b.totalCents - a.totalCents);
 
@@ -202,6 +230,7 @@ billingsRoutes.get("/", async (c) => {
 
   return c.json({
     month,
+    cardScope,
     pixConfig: {
       pixKey: settingsRow?.pixKey || "",
       pixReceiverName: settingsRow?.pixReceiverName || "",
@@ -209,6 +238,7 @@ billingsRoutes.get("/", async (c) => {
     },
     pendingTotalCents,
     items,
+    registeredPeople,
     cardDebtsByPerson,
     pixLoansByPerson,
   });

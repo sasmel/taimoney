@@ -230,7 +230,7 @@ export function CashExpensesPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-1 w-fit">
+      <div className="no-print flex items-center gap-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-1 w-fit">
         <button
           type="button"
           onClick={() => setActiveTab("expenses")}

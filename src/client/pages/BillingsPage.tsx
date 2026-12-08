@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import QRCode from "qrcode";
 import {
   CheckCircle2,
   Clock,
+  Copy,
   CreditCard,
   HandCoins,
   Plus,
@@ -13,6 +15,8 @@ import {
 } from "lucide-react";
 import { formatBRL } from "@shared/finance/currency";
 import { formatDateBR, formatMonthBR } from "@shared/finance/dates";
+import { buildPixBrCode } from "@shared/finance/pix-brcode";
+import { PdfPreviewModal } from "@/components/PdfPreviewModal";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -31,12 +35,21 @@ import {
   useInvalidateFinance,
 } from "@/hooks/useAppQueries";
 import { apiFetch } from "@/lib/api";
+import { createBillingPdfAsset, type GeneratedPdfAsset } from "@/lib/pdf-generator";
 
 const MODALITY_LABELS: Record<BillingItemEntry["modality"], string> = {
   card: "Cartão",
   pix_loan: "Empréstimo Pix",
   one_off: "Cobrança pontual",
 };
+
+function normalizeName(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
 
 export function BillingsPage() {
   const { month } = useMonth();
@@ -48,7 +61,8 @@ export function BillingsPage() {
   const toast = useToast();
   const qc = useQueryClient();
   const invalidate = useInvalidateFinance();
-  const { data, isLoading } = useBillingsQuery(month, panel);
+  const [cardScope, setCardScope] = useState<"all" | "month">("all");
+  const { data, isLoading } = useBillingsQuery(month, panel, cardScope);
 
   // Cadastro de Pix de recebimento
   const [pixKey, setPixKey] = useState("");
@@ -56,7 +70,8 @@ export function BillingsPage() {
   const [pixBankName, setPixBankName] = useState("");
   const [savingPix, setSavingPix] = useState(false);
 
-  // Criador de Cobrança
+  // Criador de Cobrança (suporta 1 ou mais pessoas na mesma fatura)
+  const [selectedPeople, setSelectedPeople] = useState<string[]>([]);
   const [personName, setPersonName] = useState("");
   const [selectedCardInstallmentIds, setSelectedCardInstallmentIds] = useState<string[]>([]);
   const [selectedLoanIds, setSelectedLoanIds] = useState<string[]>([]);
@@ -66,9 +81,13 @@ export function BillingsPage() {
   const [notes, setNotes] = useState("");
   const [savingBilling, setSavingBilling] = useState(false);
 
-  // Ações da lista e impressão PDF
+  // Ações da lista e prévia do PDF
   const [deleteTarget, setDeleteTarget] = useState<BillingRecord | null>(null);
-  const [printBilling, setPrintBilling] = useState<BillingRecord | null>(null);
+  const [generatingPdfId, setGeneratingPdfId] = useState<string | null>(null);
+  const [previewBilling, setPreviewBilling] = useState<BillingRecord | null>(null);
+  const [previewQrDataUrl, setPreviewQrDataUrl] = useState<string>("");
+  const [previewPdfAsset, setPreviewPdfAsset] = useState<GeneratedPdfAsset | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
 
   useEffect(() => {
     if (data?.pixConfig) {
@@ -78,29 +97,48 @@ export function BillingsPage() {
     }
   }, [data?.pixConfig?.pixKey, data?.pixConfig?.pixReceiverName, data?.pixConfig?.pixBankName]);
 
+  const registeredPeople = data?.registeredPeople || [];
   const cardDebtsByPerson = data?.cardDebtsByPerson || [];
   const pixLoansByPerson = data?.pixLoansByPerson || [];
   const billingsList = data?.items || [];
 
   const suggestedPeople = useMemo(() => {
-    const names = new Set<string>();
-    for (const c of cardDebtsByPerson) names.add(c.name);
-    for (const l of pixLoansByPerson) names.add(l.personName);
-    return Array.from(names);
-  }, [cardDebtsByPerson, pixLoansByPerson]);
+    const byKey = new Map<string, string>();
+    for (const p of registeredPeople) {
+      const k = normalizeName(p.name);
+      if (k && !byKey.has(k)) byKey.set(k, p.name.trim());
+    }
+    for (const c of cardDebtsByPerson) {
+      const k = normalizeName(c.name);
+      if (k && !byKey.has(k)) byKey.set(k, c.name.trim());
+    }
+    for (const l of pixLoansByPerson) {
+      const k = normalizeName(l.personName);
+      if (k && !byKey.has(k)) byKey.set(k, l.personName.trim());
+    }
+    return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [registeredPeople, cardDebtsByPerson, pixLoansByPerson]);
 
-  // Filtra itens de cartão e empréstimos Pix conforme a pessoa escolhida (ou mostra todos se vazio)
+  // Filtra itens de cartão e empréstimos Pix conforme as pessoas selecionadas (ou busca digitada)
   const matchingCardGroups = useMemo(() => {
-    const q = personName.trim().toLowerCase();
+    if (selectedPeople.length > 0) {
+      const selectedSet = new Set(selectedPeople.map(normalizeName));
+      return cardDebtsByPerson.filter((g) => selectedSet.has(normalizeName(g.name)));
+    }
+    const q = normalizeName(personName);
     if (!q) return cardDebtsByPerson;
-    return cardDebtsByPerson.filter((g) => g.name.toLowerCase().includes(q));
-  }, [cardDebtsByPerson, personName]);
+    return cardDebtsByPerson.filter((g) => normalizeName(g.name).includes(q));
+  }, [cardDebtsByPerson, selectedPeople, personName]);
 
   const matchingLoanGroups = useMemo(() => {
-    const q = personName.trim().toLowerCase();
+    if (selectedPeople.length > 0) {
+      const selectedSet = new Set(selectedPeople.map(normalizeName));
+      return pixLoansByPerson.filter((g) => selectedSet.has(normalizeName(g.personName)));
+    }
+    const q = normalizeName(personName);
     if (!q) return pixLoansByPerson;
-    return pixLoansByPerson.filter((g) => g.personName.toLowerCase().includes(q));
-  }, [pixLoansByPerson, personName]);
+    return pixLoansByPerson.filter((g) => normalizeName(g.personName).includes(q));
+  }, [pixLoansByPerson, selectedPeople, personName]);
 
   const selectedCardItems = useMemo<BillingItemEntry[]>(() => {
     const idSet = new Set(selectedCardInstallmentIds);
@@ -112,7 +150,8 @@ export function BillingsPage() {
             modality: "card",
             description: `${item.description}${item.totalInstallments > 1 ? ` (${item.installmentNumber}/${item.totalInstallments})` : ""}`,
             amountCents: item.amountCents,
-            detail: `${item.cardName} · ${formatDateBR(item.purchaseDate)}`,
+            detail: `${item.cardName} · ${formatDateBR(item.purchaseDate)}${item.dueMonth ? ` · Vence ${formatMonthBR(item.dueMonth)}` : ""}`,
+            debtorName: group.name,
           });
         }
       }
@@ -131,6 +170,7 @@ export function BillingsPage() {
             description: item.description,
             amountCents: item.pendingCents,
             detail: `Empréstimo em ${formatDateBR(item.transferDate)}`,
+            debtorName: group.personName,
           });
         }
       }
@@ -165,7 +205,7 @@ export function BillingsPage() {
           }),
         },
       );
-      qc.setQueryData<BillingsResponse>(["billings", month, panel], (prev) =>
+      qc.setQueryData<BillingsResponse>(["billings", month, panel, cardScope], (prev) =>
         prev ? { ...prev, pixConfig: res.pixConfig } : prev,
       );
       toast.success("Chave Pix de recebimento salva.");
@@ -177,22 +217,56 @@ export function BillingsPage() {
   };
 
   const handleSelectPersonQuick = (name: string) => {
-    setPersonName(name);
-    const q = name.trim().toLowerCase();
+    const targetNorm = normalizeName(name);
+    const alreadySelected = selectedPeople.some((p) => normalizeName(p) === targetNorm);
+    const nextPeople = alreadySelected
+      ? selectedPeople.filter((p) => normalizeName(p) !== targetNorm)
+      : [...selectedPeople, name];
+
+    setSelectedPeople(nextPeople);
+    // Mantém o primeiro responsável escolhido como pagante (editável manualmente no campo acima)
+    if (nextPeople.length === 0) {
+      setPersonName("");
+    } else if (!personName.trim() || alreadySelected) {
+      setPersonName(nextPeople[0]);
+    }
+
+    const selectedSet = new Set(nextPeople.map(normalizeName));
     const cardIds: string[] = [];
     for (const g of cardDebtsByPerson) {
-      if (g.name.trim().toLowerCase() === q) {
+      if (selectedSet.has(normalizeName(g.name))) {
         for (const it of g.items) cardIds.push(it.installmentId);
       }
     }
     const loanIds: string[] = [];
     for (const g of pixLoansByPerson) {
-      if (g.personName.trim().toLowerCase() === q) {
+      if (selectedSet.has(normalizeName(g.personName))) {
         for (const it of g.items) loanIds.push(it.id);
       }
     }
     setSelectedCardInstallmentIds(cardIds);
     setSelectedLoanIds(loanIds);
+  };
+
+  const handleSelectAllMatching = () => {
+    const cardIds: string[] = [];
+    for (const g of matchingCardGroups) {
+      for (const it of g.items) cardIds.push(it.installmentId);
+    }
+    const loanIds: string[] = [];
+    for (const g of matchingLoanGroups) {
+      for (const it of g.items) loanIds.push(it.id);
+    }
+    setSelectedCardInstallmentIds(cardIds);
+    setSelectedLoanIds(loanIds);
+  };
+
+  const handleClearSelection = () => {
+    setSelectedPeople([]);
+    setPersonName("");
+    setSelectedCardInstallmentIds([]);
+    setSelectedLoanIds([]);
+    setOneOffItems([]);
   };
 
   const toggleCardId = (id: string) => {
@@ -224,17 +298,95 @@ export function BillingsPage() {
         description: trimmed,
         amountCents: oneOffAmountCents,
         detail: "Cobrança pontual",
+        debtorName: personName.trim() || undefined,
       },
     ]);
     setOneOffDesc("");
     setOneOffAmountCents(0);
   };
 
-  const triggerPdfPrint = (record: BillingRecord) => {
-    setPrintBilling(record);
-    setTimeout(() => {
-      window.print();
-    }, 120);
+  const buildPayUrl = (record: BillingRecord) => {
+    const origin =
+      typeof window !== "undefined" && window.location.origin.startsWith("https://")
+        ? window.location.origin
+        : "https://taimoney.s4muk4z.workers.dev";
+    const params = new URLSearchParams({
+      chave: record.pixKey,
+      titular: record.pixReceiverName,
+      valor: String(record.totalAmountCents),
+      para: record.personName,
+      ref: formatMonthBR(record.referenceMonth),
+    });
+    if (record.pixBankName) {
+      params.set("banco", record.pixBankName);
+    }
+    return `${origin}/pagar?${params.toString()}`;
+  };
+
+  const handleCopyPixCode = async (record: BillingRecord) => {
+    const code = buildPixBrCode({
+      pixKey: record.pixKey,
+      receiverName: record.pixReceiverName,
+      amountCents: record.totalAmountCents,
+      txid: "TAIMONEY",
+    });
+    if (!code) {
+      toast.error("Não foi possível gerar o código Pix.");
+      return;
+    }
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(code);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = code;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      toast.success("Pix Copia e Cola (com valor) copiado!");
+    } catch {
+      toast.error("Não foi possível copiar o código Pix.");
+    }
+  };
+
+  const triggerPdfPrint = async (record: BillingRecord) => {
+    setGeneratingPdfId(record.id);
+    setPreviewBilling(record);
+    setPreviewPdfAsset(null);
+    setPreviewQrDataUrl("");
+    setPreviewLoading(true);
+    try {
+      const payUrl = buildPayUrl(record);
+      const brCode = buildPixBrCode({
+        pixKey: record.pixKey,
+        receiverName: record.pixReceiverName,
+        amountCents: record.totalAmountCents,
+        txid: "TAIMONEY",
+      });
+      const [asset, qrUrl] = await Promise.all([
+        createBillingPdfAsset(record, payUrl),
+        brCode
+          ? QRCode.toDataURL(brCode, {
+              width: 220,
+              margin: 1,
+              color: { dark: "#352630", light: "#FFFFFF" },
+            }).catch(() => "")
+          : Promise.resolve(""),
+      ]);
+      setPreviewPdfAsset(asset);
+      setPreviewQrDataUrl(qrUrl);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao gerar PDF da cobrança.");
+      setPreviewBilling(null);
+    } finally {
+      setPreviewLoading(false);
+      setGeneratingPdfId(null);
+    }
   };
 
   const handleCreateBilling = async (e: React.FormEvent) => {
@@ -263,7 +415,7 @@ export function BillingsPage() {
           notes: notes.trim() || null,
         }),
       });
-      qc.setQueryData<BillingsResponse>(["billings", month, panel], (prev) =>
+      qc.setQueryData<BillingsResponse>(["billings", month, panel, cardScope], (prev) =>
         prev
           ? {
               ...prev,
@@ -272,16 +424,75 @@ export function BillingsPage() {
             }
           : prev,
       );
+      setSelectedPeople([]);
+      setSelectedPeople([]);
       setPersonName("");
       setSelectedCardInstallmentIds([]);
       setSelectedLoanIds([]);
       setOneOffItems([]);
       setNotes("");
-      toast.success("Cobrança gerada como receita pendente! Abrindo PDF...");
+      toast.success("Cobrança única gerada! Preparando PDF...");
       invalidate(["billings"]);
-      triggerPdfPrint(res.item);
+      void triggerPdfPrint(res.item);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao gerar cobrança.");
+    } finally {
+      setSavingBilling(false);
+    }
+  };
+
+  const handleCreateSeparateBillings = async () => {
+    if (!hasSavedPix) {
+      toast.error("Salve sua chave Pix de recebimento acima antes de gerar as cobranças.");
+      return;
+    }
+    if (personName.trim().length < 2) {
+      toast.error("Informe o nome da pessoa cobrada.");
+      return;
+    }
+    if (combinedItems.length === 0) {
+      toast.error("Selecione pelo menos um item para gerar cobranças separadas.");
+      return;
+    }
+
+    setSavingBilling(true);
+    try {
+      const created: BillingRecord[] = [];
+      for (const item of combinedItems) {
+        const res = await apiFetch<{ item: BillingRecord }>(`/api/billings?panel=${panel}`, {
+          method: "POST",
+          body: JSON.stringify({
+            personName: personName.trim(),
+            referenceMonth: month,
+            items: [item],
+            notes: notes.trim() || null,
+          }),
+        });
+        created.push(res.item);
+      }
+
+      const addedTotal = created.reduce((sum, b) => sum + b.totalAmountCents, 0);
+      qc.setQueryData<BillingsResponse>(["billings", month, panel, cardScope], (prev) =>
+        prev
+          ? {
+              ...prev,
+              pendingTotalCents: prev.pendingTotalCents + addedTotal,
+              items: [...created.reverse(), ...prev.items],
+            }
+          : prev,
+      );
+      setSelectedPeople([]);
+      setPersonName("");
+      setSelectedCardInstallmentIds([]);
+      setSelectedLoanIds([]);
+      setOneOffItems([]);
+      setNotes("");
+      toast.success(
+        `${created.length} cobrança(s) separada(s) gerada(s)! Use Copiar Pix ou PDF em cada uma.`,
+      );
+      invalidate(["billings"]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao gerar cobranças separadas.");
     } finally {
       setSavingBilling(false);
     }
@@ -293,7 +504,7 @@ export function BillingsPage() {
         `/api/billings/${billing.id}/confirm?panel=${panel}`,
         { method: "POST" },
       );
-      qc.setQueryData<BillingsResponse>(["billings", month, panel], (prev) =>
+      qc.setQueryData<BillingsResponse>(["billings", month, panel, cardScope], (prev) =>
         prev
           ? {
               ...prev,
@@ -314,7 +525,7 @@ export function BillingsPage() {
     const removed = deleteTarget;
     try {
       await apiFetch(`/api/billings/${removed.id}`, { method: "DELETE" });
-      qc.setQueryData<BillingsResponse>(["billings", month, panel], (prev) =>
+      qc.setQueryData<BillingsResponse>(["billings", month, panel, cardScope], (prev) =>
         prev
           ? {
               ...prev,
@@ -333,106 +544,9 @@ export function BillingsPage() {
     }
   };
 
-  const activeReceipt = printBilling || billingsList[0] || null;
-
   return (
     <div className="space-y-6">
-      {/* Comprovante / PDF da Cobrança (visível somente na impressão / PDF) */}
-      {activeReceipt && (
-        <div className="print-only flex-col gap-5 rounded-3xl border-2 border-[#FF5097] bg-white p-6 text-[#352630]">
-          <div className="flex items-center justify-between border-b-2 border-[#FF5097] pb-4">
-            <div className="flex items-center gap-3">
-              <img
-                src="/branding/taimoney-logo-light.svg"
-                alt="Taimoney"
-                className="h-14 w-auto object-contain"
-              />
-              <div>
-                <p className="font-display text-xl text-[#352630]">Fatura de Cobrança</p>
-                <p className="text-xs font-semibold text-[#796B74]">
-                  Referência: {formatMonthBR(activeReceipt.referenceMonth)}
-                </p>
-              </div>
-            </div>
-            <div className="text-right text-xs text-[#796B74]">
-              <p className="font-bold text-[#352630]">Taimoney®</p>
-              <p>Emitido em {formatDateBR(activeReceipt.createdAt.slice(0, 10))}</p>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between rounded-2xl bg-[#FFF0F6] p-4">
-            <div>
-              <p className="text-xs font-bold uppercase text-[#796B74]">Cobrança para</p>
-              <p className="font-display text-xl text-[#352630]">{activeReceipt.personName}</p>
-            </div>
-            <div className="text-right">
-              <p className="text-xs font-bold uppercase text-[#796B74]">Valor total a pagar</p>
-              <p className="text-2xl font-extrabold tabular-nums text-[#B80D57]">
-                {formatBRL(activeReceipt.totalAmountCents)}
-              </p>
-            </div>
-          </div>
-
-          <div>
-            <p className="mb-2 text-xs font-bold uppercase text-[#796B74]">
-              Descritivo dos lançamentos
-            </p>
-            <table className="w-full border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-[#F0E5EB] text-left text-[#796B74]">
-                  <th className="py-2 pr-2">Tipo</th>
-                  <th className="py-2 pr-2">Descrição</th>
-                  <th className="py-2 text-right">Valor</th>
-                </tr>
-              </thead>
-              <tbody>
-                {activeReceipt.items.map((item, idx) => (
-                  <tr key={idx} className="border-b border-[#F0E5EB]">
-                    <td className="py-2 pr-2 font-bold text-[#B80D57]">
-                      {MODALITY_LABELS[item.modality]}
-                    </td>
-                    <td className="py-2 pr-2">
-                      <p className="font-bold text-[#352630]">{item.description}</p>
-                      {item.detail && <p className="text-[11px] text-[#796B74]">{item.detail}</p>}
-                    </td>
-                    <td className="py-2 text-right font-extrabold tabular-nums text-[#352630]">
-                      {formatBRL(item.amountCents)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="rounded-2xl border border-[#cfe35b] bg-[#F6FAD9] p-4 space-y-1">
-            <p className="text-xs font-bold uppercase text-[#4e610d]">
-              Dados para Pagamento via Pix
-            </p>
-            <p className="text-sm font-extrabold text-[#352630]">
-              Chave Pix: <span className="select-all">{activeReceipt.pixKey}</span>
-            </p>
-            <p className="text-xs text-[#352630]">
-              Titular: <strong>{activeReceipt.pixReceiverName}</strong>
-              {activeReceipt.pixBankName ? ` · Banco: ${activeReceipt.pixBankName}` : ""}
-            </p>
-            {activeReceipt.notes && (
-              <p className="pt-1 text-xs text-[#796B74]">Observação: {activeReceipt.notes}</p>
-            )}
-          </div>
-
-          <div className="flex items-center justify-between border-t border-[#F0E5EB] pt-3 text-[11px] text-[#796B74]">
-            <div className="flex items-center gap-2">
-              <img src="/branding/taimoney-symbol.svg" alt="Taimoney" className="h-5 w-5" />
-              <span className="font-bold text-[#352630]">Taimoney®</span>
-              <span>— Controle Financeiro Pessoal</span>
-            </div>
-            <span>Total: {formatBRL(activeReceipt.totalAmountCents)}</span>
-          </div>
-        </div>
-      )}
-
-      {/* Conteúdo interativo (oculto durante impressão do PDF) */}
-      <div className="no-print space-y-6">
+      <div className="space-y-6">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div>
             <h2 className="font-display text-xl text-[var(--color-text)]">Cobranças e Recebimentos</h2>
@@ -514,29 +628,92 @@ export function BillingsPage() {
             <form onSubmit={handleCreateBilling} className="space-y-5">
               <div className="space-y-2">
                 <Input
-                  label="Pessoa cobrada"
-                  placeholder="Digite ou escolha abaixo (ex: Mozi, João)"
+                  label="Responsável pagante (quem vai receber e pagar esta cobrança)"
+                  placeholder="Ex: João (mesmo cobrando dívidas de mais de uma pessoa)"
                   value={personName}
-                  onChange={(e) => setPersonName(e.target.value)}
+                  onChange={(e) => {
+                    setPersonName(e.target.value);
+                    if (selectedPeople.length > 0 && e.target.value.trim() === "") {
+                      setSelectedPeople([]);
+                    }
+                  }}
                   required
                 />
                 {suggestedPeople.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-bold text-[var(--color-text-muted)]">
-                      Sugestões:
-                    </span>
-                    {suggestedPeople.map((name) => (
-                      <button
-                        key={name}
-                        type="button"
-                        onClick={() => handleSelectPersonQuick(name)}
-                        className="rounded-full border border-[var(--color-border)] bg-[var(--color-pink-soft)] px-3 py-1 text-xs font-bold text-[var(--color-text)] hover:border-[var(--color-primary)] cursor-pointer"
-                      >
-                        {name}
-                      </button>
-                    ))}
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-[var(--color-text-muted)]">
+                        Selecionar pessoas (pode marcar mais de uma):
+                      </span>
+                      {suggestedPeople.map((name) => {
+                        const isSelected = selectedPeople.some(
+                          (p) => normalizeName(p) === normalizeName(name),
+                        );
+                        return (
+                          <button
+                            key={name}
+                            type="button"
+                            onClick={() => handleSelectPersonQuick(name)}
+                            className={`rounded-full border px-3 py-1 text-xs font-bold cursor-pointer transition-colors ${
+                              isSelected
+                                ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-[var(--color-primary-ink)]"
+                                : "border-[var(--color-border)] bg-[var(--color-pink-soft)] text-[var(--color-text)] hover:border-[var(--color-primary)]"
+                            }`}
+                          >
+                            {isSelected ? `✓ ${name}` : name}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center gap-1.5 text-[11px]">
+                    <span className="font-bold text-[var(--color-text-muted)]">Cartão:</span>
+                    <button
+                      type="button"
+                      onClick={() => setCardScope("all")}
+                      className={`rounded-full px-2.5 py-0.5 font-bold cursor-pointer transition-colors ${
+                        cardScope === "all"
+                          ? "bg-[var(--color-primary)] text-[var(--color-primary-ink)]"
+                          : "bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)]"
+                      }`}
+                    >
+                      Todas em aberto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCardScope("month")}
+                      className={`rounded-full px-2.5 py-0.5 font-bold cursor-pointer transition-colors ${
+                        cardScope === "month"
+                          ? "bg-[var(--color-primary)] text-[var(--color-primary-ink)]"
+                          : "bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)]"
+                      }`}
+                    >
+                      Só {formatMonthBR(month)}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={handleSelectAllMatching}
+                      className="font-bold text-[var(--color-primary-strong)] hover:underline cursor-pointer"
+                    >
+                      Selecionar todas as dívidas
+                    </button>
+                    {combinedItems.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearSelection}
+                        className="font-bold text-[var(--color-text-muted)] hover:underline cursor-pointer"
+                      >
+                        Limpar
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
               {/* As 3 modalidades combináveis */}
@@ -545,14 +722,14 @@ export function BillingsPage() {
                 <div className="space-y-2.5 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3.5">
                   <div className="flex items-center gap-2 text-xs font-extrabold text-[var(--color-text)]">
                     <CreditCard className="h-4 w-4 text-[var(--color-primary)]" />
-                    1. Cartão ({formatMonthBR(month)})
+                    1. Cartão ({cardScope === "all" ? "todas em aberto" : formatMonthBR(month)})
                   </div>
                   {matchingCardGroups.length === 0 ? (
                     <p className="text-xs text-[var(--color-text-muted)]">
                       Sem compras de terceiros no cartão para este filtro.
                     </p>
                   ) : (
-                    <div className="max-h-52 space-y-2 overflow-y-auto pr-1 text-xs">
+                    <div className="max-h-56 space-y-2 overflow-y-auto pr-1 text-xs">
                       {matchingCardGroups.map((group) => (
                         <div key={group.personId} className="space-y-1">
                           <p className="font-bold text-[var(--color-primary-strong)]">
@@ -576,8 +753,9 @@ export function BillingsPage() {
                                     ? ` (${item.installmentNumber}/${item.totalInstallments})`
                                     : ""}
                                 </span>
-                                <span className="text-[11px] text-[var(--color-text-muted)]">
+                                <span className="block text-[11px] text-[var(--color-text-muted)]">
                                   {item.cardName} · {formatBRL(item.amountCents)}
+                                  {item.dueMonth ? ` · Vence ${formatMonthBR(item.dueMonth)}` : ""}
                                 </span>
                               </span>
                             </label>
@@ -701,10 +879,29 @@ export function BillingsPage() {
                     Total da cobrança: {formatBRL(combinedTotalCents)}
                   </p>
                 </div>
-                <Button type="submit" disabled={savingBilling || combinedItems.length === 0}>
-                  <Printer className="h-4 w-4" />
-                  {savingBilling ? "Gerando..." : "Gerar cobrança e PDF"}
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {combinedItems.length > 1 && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={savingBilling}
+                      onClick={() => void handleCreateSeparateBillings()}
+                    >
+                      <Receipt className="h-4 w-4" />
+                      {savingBilling
+                        ? "Gerando..."
+                        : `Gerar separadas (${combinedItems.length} faturas)`}
+                    </Button>
+                  )}
+                  <Button type="submit" disabled={savingBilling || combinedItems.length === 0}>
+                    <Printer className="h-4 w-4" />
+                    {savingBilling
+                      ? "Gerando..."
+                      : combinedItems.length > 1
+                        ? "Gerar 1 fatura única (PDF)"
+                        : "Gerar cobrança e PDF"}
+                  </Button>
+                </div>
               </div>
             </form>
           </Card>
@@ -772,11 +969,20 @@ export function BillingsPage() {
                         )}
                         <Button
                           size="sm"
+                          variant="outline"
+                          onClick={() => handleCopyPixCode(billing)}
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          Copiar Pix
+                        </Button>
+                        <Button
+                          size="sm"
                           variant="secondary"
-                          onClick={() => triggerPdfPrint(billing)}
+                          disabled={generatingPdfId === billing.id}
+                          onClick={() => void triggerPdfPrint(billing)}
                         >
                           <Printer className="h-3.5 w-3.5" />
-                          PDF
+                          {generatingPdfId === billing.id ? "Gerando..." : "PDF"}
                         </Button>
                         {!readOnly && (
                           <Button
@@ -798,6 +1004,11 @@ export function BillingsPage() {
                             <span className="font-bold text-[var(--color-primary-strong)] mr-2">
                               [{MODALITY_LABELS[item.modality]}]
                             </span>
+                            {item.debtorName && (
+                              <span className="mr-2 rounded-full bg-[var(--color-pink-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--color-text)]">
+                                {item.debtorName}
+                              </span>
+                            )}
                             <span className="font-semibold text-[var(--color-text)]">
                               {item.description}
                             </span>
@@ -822,6 +1033,150 @@ export function BillingsPage() {
           title="Excluir cobrança"
           description={`Deseja excluir a cobrança de "${deleteTarget?.personName}"?`}
         />
+
+        <PdfPreviewModal
+          open={Boolean(previewBilling)}
+          onClose={() => {
+            setPreviewBilling(null);
+            setPreviewPdfAsset(null);
+          }}
+          title={previewBilling ? `Fatura · ${previewBilling.personName}` : "Prévia do PDF"}
+          asset={previewPdfAsset}
+          loading={previewLoading}
+        >
+          {previewBilling && (
+            <div className="space-y-5 text-[#352630]">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#FF5097] pb-4">
+                <div className="flex items-center gap-3">
+                  <img
+                    src="/branding/taimoney-logo-light.svg"
+                    alt="Taimoney"
+                    className="h-12 w-auto object-contain"
+                  />
+                  <div>
+                    <p className="font-display text-xl text-[#352630]">Fatura de Cobrança</p>
+                    <p className="text-xs font-semibold text-[#796B74]">
+                      Referência: {formatMonthBR(previewBilling.referenceMonth)}
+                    </p>
+                  </div>
+                </div>
+                <div className="text-right text-xs text-[#796B74]">
+                  <p className="font-bold text-[#352630]">Taimoney®</p>
+                  <p>Emitido em {formatDateBR(previewBilling.createdAt.slice(0, 10))}</p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FFF0F6] p-4">
+                <div>
+                  <p className="text-[11px] font-bold uppercase text-[#796B74]">Cobrança para</p>
+                  <p className="font-display text-xl text-[#352630]">{previewBilling.personName}</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[11px] font-bold uppercase text-[#796B74]">
+                    Valor total a pagar
+                  </p>
+                  <p className="text-2xl font-extrabold tabular-nums text-[#B80D57]">
+                    {formatBRL(previewBilling.totalAmountCents)}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <p className="mb-2 text-[11px] font-bold uppercase text-[#796B74]">
+                  Descritivo dos lançamentos
+                </p>
+                <table className="w-full border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[#F0E5EB] text-left text-[#796B74]">
+                      <th className="py-2 pr-2">Tipo</th>
+                      {previewBilling.items.some((it) => Boolean(it.debtorName?.trim())) && (
+                        <th className="py-2 pr-2">Devedor</th>
+                      )}
+                      <th className="py-2 pr-2">Descrição</th>
+                      <th className="py-2 text-right">Valor</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {previewBilling.items.map((item, idx) => (
+                      <tr key={idx} className="border-b border-[#F0E5EB]">
+                        <td className="py-2 pr-2 font-bold text-[#B80D57]">
+                          {MODALITY_LABELS[item.modality]}
+                        </td>
+                        {previewBilling.items.some((it) => Boolean(it.debtorName?.trim())) && (
+                          <td className="py-2 pr-2 font-bold text-[#352630]">
+                            {item.debtorName?.trim() || previewBilling.personName}
+                          </td>
+                        )}
+                        <td className="py-2 pr-2">
+                          <p className="font-bold text-[#352630]">{item.description}</p>
+                          {item.detail && (
+                            <p className="text-[11px] text-[#796B74]">{item.detail}</p>
+                          )}
+                        </td>
+                        <td className="py-2 text-right font-extrabold tabular-nums text-[#352630]">
+                          {formatBRL(item.amountCents)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="rounded-2xl border border-[#cfe35b] bg-[#F6FAD9] p-4">
+                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <p className="text-xs font-bold uppercase text-[#4e610d]">
+                      Dados para Pagamento via Pix
+                    </p>
+                    <p className="text-sm font-extrabold text-[#352630]">
+                      Chave Pix: <span className="select-all">{previewBilling.pixKey}</span>
+                    </p>
+                    <p className="text-xs text-[#352630]">
+                      Titular: <strong>{previewBilling.pixReceiverName}</strong>
+                      {previewBilling.pixBankName ? ` · Banco: ${previewBilling.pixBankName}` : ""}
+                    </p>
+                    {previewBilling.notes && (
+                      <p className="text-xs text-[#796B74]">Observação: {previewBilling.notes}</p>
+                    )}
+
+                    <div className="pt-1.5">
+                      <a
+                        href={buildPayUrl(previewBilling)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-block rounded-xl bg-[#FF5097] px-3.5 py-2 text-xs font-extrabold text-white no-underline"
+                      >
+                        Toque aqui para copiar o Pix (com valor preenchido)
+                      </a>
+                    </div>
+                  </div>
+
+                  {previewQrDataUrl && (
+                    <div className="shrink-0 flex flex-col items-center gap-1 self-center rounded-2xl border border-[#cfe35b] bg-white p-2.5 text-center sm:self-start">
+                      <img
+                        src={previewQrDataUrl}
+                        alt="QR Code Pix com valor preenchido"
+                        className="h-32 w-32"
+                      />
+                      <span className="max-w-[128px] text-[10px] font-bold leading-tight text-[#4e610d]">
+                        Escaneie no app do banco (valor preenchido)
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between border-t border-[#F0E5EB] pt-3 text-[11px] text-[#796B74]">
+                <div className="flex items-center gap-2">
+                  <img src="/branding/taimoney-symbol.svg" alt="Taimoney" className="h-5 w-5" />
+                  <span className="font-bold text-[#352630]">Taimoney®</span>
+                  <span>— Controle Financeiro Pessoal</span>
+                </div>
+                <span className="font-bold">Total: {formatBRL(previewBilling.totalAmountCents)}</span>
+              </div>
+            </div>
+          )}
+        </PdfPreviewModal>
       </div>
     </div>
   );
