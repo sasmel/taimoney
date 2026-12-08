@@ -231,21 +231,24 @@ export function BillingsPage() {
       setPersonName(nextPeople[0]);
     }
 
-    const selectedSet = new Set(nextPeople.map(normalizeName));
-    const cardIds: string[] = [];
-    for (const g of cardDebtsByPerson) {
-      if (selectedSet.has(normalizeName(g.name))) {
-        for (const it of g.items) cardIds.push(it.installmentId);
+    // Não marca nenhuma dívida automaticamente ao adicionar uma pessoa.
+    // Ao desmarcar uma pessoa, remove apenas os itens dela que estavam marcados.
+    if (alreadySelected) {
+      const removedCardIds = new Set<string>();
+      for (const g of cardDebtsByPerson) {
+        if (normalizeName(g.name) === targetNorm) {
+          for (const it of g.items) removedCardIds.add(it.installmentId);
+        }
       }
-    }
-    const loanIds: string[] = [];
-    for (const g of pixLoansByPerson) {
-      if (selectedSet.has(normalizeName(g.personName))) {
-        for (const it of g.items) loanIds.push(it.id);
+      const removedLoanIds = new Set<string>();
+      for (const g of pixLoansByPerson) {
+        if (normalizeName(g.personName) === targetNorm) {
+          for (const it of g.items) removedLoanIds.add(it.id);
+        }
       }
+      setSelectedCardInstallmentIds((prev) => prev.filter((id) => !removedCardIds.has(id)));
+      setSelectedLoanIds((prev) => prev.filter((id) => !removedLoanIds.has(id)));
     }
-    setSelectedCardInstallmentIds(cardIds);
-    setSelectedLoanIds(loanIds);
   };
 
   const handleSelectAllMatching = () => {
@@ -680,7 +683,7 @@ export function BillingsPage() {
                           : "bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)]"
                       }`}
                     >
-                      Todas em aberto
+                      Mês atual e próximas
                     </button>
                     <button
                       type="button"
@@ -722,7 +725,7 @@ export function BillingsPage() {
                 <div className="space-y-2.5 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3.5">
                   <div className="flex items-center gap-2 text-xs font-extrabold text-[var(--color-text)]">
                     <CreditCard className="h-4 w-4 text-[var(--color-primary)]" />
-                    1. Cartão ({cardScope === "all" ? "todas em aberto" : formatMonthBR(month)})
+                    1. Cartão ({cardScope === "all" ? "mês atual e próximas" : formatMonthBR(month)})
                   </div>
                   {matchingCardGroups.length === 0 ? (
                     <p className="text-xs text-[var(--color-text-muted)]">
@@ -1066,61 +1069,101 @@ export function BillingsPage() {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FFF0F6] p-4">
-                <div>
-                  <p className="text-[11px] font-bold uppercase text-[#796B74]">Cobrança para</p>
-                  <p className="font-display text-xl text-[#352630]">{previewBilling.personName}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-[11px] font-bold uppercase text-[#796B74]">
-                    Valor total a pagar
-                  </p>
-                  <p className="text-2xl font-extrabold tabular-nums text-[#B80D57]">
-                    {formatBRL(previewBilling.totalAmountCents)}
-                  </p>
-                </div>
-              </div>
+              {(() => {
+                const groups: Array<{
+                  name: string;
+                  totalCents: number;
+                  items: BillingItemEntry[];
+                }> = [];
+                const idxMap = new Map<string, number>();
+                for (const it of previewBilling.items) {
+                  const name = (it.debtorName?.trim() || previewBilling.personName).trim();
+                  const key = normalizeName(name);
+                  const idx = idxMap.get(key);
+                  if (idx === undefined) {
+                    idxMap.set(key, groups.length);
+                    groups.push({ name, totalCents: it.amountCents, items: [it] });
+                  } else {
+                    groups[idx].totalCents += it.amountCents;
+                    groups[idx].items.push(it);
+                  }
+                }
+                const multi = groups.length > 1;
 
-              <div>
-                <p className="mb-2 text-[11px] font-bold uppercase text-[#796B74]">
-                  Descritivo dos lançamentos
-                </p>
-                <table className="w-full border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b border-[#F0E5EB] text-left text-[#796B74]">
-                      <th className="py-2 pr-2">Tipo</th>
-                      {previewBilling.items.some((it) => Boolean(it.debtorName?.trim())) && (
-                        <th className="py-2 pr-2">Devedor</th>
-                      )}
-                      <th className="py-2 pr-2">Descrição</th>
-                      <th className="py-2 text-right">Valor</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {previewBilling.items.map((item, idx) => (
-                      <tr key={idx} className="border-b border-[#F0E5EB]">
-                        <td className="py-2 pr-2 font-bold text-[#B80D57]">
-                          {MODALITY_LABELS[item.modality]}
-                        </td>
-                        {previewBilling.items.some((it) => Boolean(it.debtorName?.trim())) && (
-                          <td className="py-2 pr-2 font-bold text-[#352630]">
-                            {item.debtorName?.trim() || previewBilling.personName}
-                          </td>
-                        )}
-                        <td className="py-2 pr-2">
-                          <p className="font-bold text-[#352630]">{item.description}</p>
-                          {item.detail && (
-                            <p className="text-[11px] text-[#796B74]">{item.detail}</p>
-                          )}
-                        </td>
-                        <td className="py-2 text-right font-extrabold tabular-nums text-[#352630]">
-                          {formatBRL(item.amountCents)}
-                        </td>
-                      </tr>
+                return (
+                  <div className="space-y-5">
+                    {groups.map((group) => (
+                      <div key={group.name} className="space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FFF0F6] p-4">
+                          <div>
+                            <p className="text-[11px] font-bold uppercase text-[#796B74]">
+                              {multi ? "Cobrança de" : "Cobrança para"}
+                            </p>
+                            <p className="font-display text-xl text-[#352630]">{group.name}</p>
+                          </div>
+                          <div className="text-right">
+                            <p className="text-[11px] font-bold uppercase text-[#796B74]">
+                              {multi ? "Subtotal" : "Valor total a pagar"}
+                            </p>
+                            <p className="text-2xl font-extrabold tabular-nums text-[#B80D57]">
+                              {formatBRL(group.totalCents)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <table className="w-full border-collapse text-xs">
+                          <thead>
+                            <tr className="border-b border-[#F0E5EB] text-left text-[#796B74]">
+                              <th className="py-2 pr-2">Tipo</th>
+                              <th className="py-2 pr-2">Descrição</th>
+                              <th className="py-2 text-right">Valor</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {group.items.map((item, idx) => (
+                              <tr key={idx} className="border-b border-[#F0E5EB]">
+                                <td className="py-2 pr-2 font-bold text-[#B80D57]">
+                                  {MODALITY_LABELS[item.modality]}
+                                </td>
+                                <td className="py-2 pr-2">
+                                  <p className="font-bold text-[#352630]">{item.description}</p>
+                                  {item.detail && (
+                                    <p className="text-[11px] text-[#796B74]">{item.detail}</p>
+                                  )}
+                                </td>
+                                <td className="py-2 text-right font-extrabold tabular-nums text-[#352630]">
+                                  {formatBRL(item.amountCents)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     ))}
-                  </tbody>
-                </table>
-              </div>
+
+                    {multi && (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#FF5097] bg-[#FFF0F6] p-4">
+                        <div>
+                          <p className="text-[11px] font-bold uppercase text-[#796B74]">
+                            Cobrança total ({groups.length} pessoas)
+                          </p>
+                          <p className="text-sm font-extrabold text-[#352630]">
+                            Responsável pagante: {previewBilling.personName}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[11px] font-bold uppercase text-[#796B74]">
+                            Valor total a pagar
+                          </p>
+                          <p className="text-2xl font-extrabold tabular-nums text-[#B80D57]">
+                            {formatBRL(previewBilling.totalAmountCents)}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="rounded-2xl border border-[#cfe35b] bg-[#F6FAD9] p-4">
                 <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">

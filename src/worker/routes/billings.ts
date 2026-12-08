@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, ne } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   billingCreateSchema,
@@ -89,6 +89,7 @@ billingsRoutes.get("/", async (c) => {
           .where(
             and(
               buildScopeFilter(installments, ctx),
+              gte(installments.dueMonth, month),
               ne(installments.thirdPartyStatus, "PAID"),
             ),
           )
