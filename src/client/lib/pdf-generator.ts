@@ -263,7 +263,15 @@ export async function createBillingPdfAsset(
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7.8);
     doc.setTextColor(...COLORS.muted);
-    doc.text(isMultiDebtor ? "COBRANÇA DE" : "COBRANÇA PARA", MARGIN_X + 5, y + 6);
+    doc.text(
+      group.isNamedDebtor
+        ? isMultiDebtor
+          ? "COBRANÇA DE"
+          : "COBRANÇA PARA"
+        : "ITENS ADICIONAIS",
+      MARGIN_X + 5,
+      y + 6,
+    );
     doc.text(
       isMultiDebtor ? "SUBTOTAL" : "VALOR TOTAL A PAGAR",
       PAGE_WIDTH - MARGIN_X - 5,
@@ -342,8 +350,9 @@ export async function createBillingPdfAsset(
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8);
     doc.setTextColor(...COLORS.muted);
+    const totalPeopleCount = namedDebtorCount || debtorGroups.length;
     doc.text(
-      `COBRANÇA TOTAL (${namedDebtorCount || debtorGroups.length} PESSOAS)`,
+      `COBRANÇA TOTAL (${totalPeopleCount} ${totalPeopleCount === 1 ? "PESSOA" : "PESSOAS"})`,
       MARGIN_X + 5,
       y + 6.5,
     );

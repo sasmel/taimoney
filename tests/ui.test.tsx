@@ -111,7 +111,7 @@ describe("Componentes de Interface — Taimoney", () => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result || ""));
         reader.onerror = () => reject(reader.error);
-        reader.readAsText(asset.blob);
+        reader.readAsText(asset.blob, "latin1");
       });
       expect(rawPdf).not.toContain("/URI");
       expect(rawPdf).not.toContain("Responsável pagante");
@@ -168,5 +168,29 @@ describe("Componentes de Interface — Taimoney", () => {
     expect(screen.getByRole("button", { name: /Copiar chave Pix/i })).toBeInTheDocument();
 
     fetchSpy.mockRestore();
+  });
+
+  it("PublicPixPayPage mantém fallback legado por ?chave= e feedback acessível ao copiar", async () => {
+    const execCommandMock = vi.fn().mockReturnValue(true);
+    Object.defineProperty(document, "execCommand", {
+      value: execCommandMock,
+      configurable: true,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/pagar?chave=pix@teste.com&titular=Maria&valor=5000&para=Joao"]}>
+        <PublicPixPayPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(/Cobrança para Joao/i)).toBeInTheDocument();
+    expect(screen.getByText("R$ 50,00")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Copiar chave Pix/i }));
+    await waitFor(() => {
+      expect(
+        screen.getByText("Chave Pix copiada para a área de transferência."),
+      ).toBeInTheDocument();
+    });
   });
 });

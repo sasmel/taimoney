@@ -163,7 +163,7 @@ export function PublicPixPayPage() {
   if (loadingBilling) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#fffbfd] p-4 text-[#352630]">
-        <Card className="w-full max-w-md space-y-4 p-8 text-center">
+        <Card className="w-full max-w-md space-y-4 border-[#f0e5eb] bg-white p-8 text-center text-[#352630]">
           <div className="flex justify-center">
             <img
               src="/branding/taimoney-symbol.svg"
@@ -181,7 +181,7 @@ export function PublicPixPayPage() {
   if (billingError || (!billing && !legacyPixKey)) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#fffbfd] p-4 text-[#352630]">
-        <Card className="w-full max-w-md space-y-4 p-6 text-center">
+        <Card className="w-full max-w-md space-y-4 border-[#f0e5eb] bg-white p-6 text-center text-[#352630]">
           <div className="flex justify-center">
             <BrandLogo variant="full" className="h-14" />
           </div>
@@ -244,7 +244,10 @@ export function PublicPixPayPage() {
           {/* Grupos por pessoa + tabela de itens */}
           <div className="space-y-5">
             {debtorGroups.map((group) => (
-              <section key={group.name} className="space-y-2.5">
+              <section
+                key={`${group.isNamedDebtor ? "named" : "other"}:${group.name}`}
+                className="space-y-2.5"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FFF0F6] p-4">
                   <div>
                     <p className="text-[11px] font-bold uppercase text-[#796B74]">
@@ -308,7 +311,8 @@ export function PublicPixPayPage() {
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#FF5097] bg-[#FFF0F6] p-4">
                 <div>
                   <p className="text-[11px] font-bold uppercase text-[#796B74]">
-                    Cobrança total ({namedDebtorCount || debtorGroups.length} pessoas)
+                    Cobrança total ({namedDebtorCount || debtorGroups.length}{" "}
+                    {(namedDebtorCount || debtorGroups.length) === 1 ? "pessoa" : "pessoas"})
                   </p>
                   <p className="text-sm font-extrabold text-[#352630]">Cobrança múltipla</p>
                 </div>

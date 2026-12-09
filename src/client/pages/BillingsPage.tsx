@@ -120,7 +120,7 @@ export function BillingsPage() {
       return cardDebtsByPerson.filter((g) => selectedSet.has(normalizeName(g.name)));
     }
     const q = normalizeName(personName);
-    if (!q) return cardDebtsByPerson;
+    if (!q || q === normalizeName("Cobrança múltipla")) return cardDebtsByPerson;
     return cardDebtsByPerson.filter((g) => normalizeName(g.name).includes(q));
   }, [cardDebtsByPerson, selectedPeople, personName]);
 
@@ -130,7 +130,7 @@ export function BillingsPage() {
       return pixLoansByPerson.filter((g) => selectedSet.has(normalizeName(g.personName)));
     }
     const q = normalizeName(personName);
-    if (!q) return pixLoansByPerson;
+    if (!q || q === normalizeName("Cobrança múltipla")) return pixLoansByPerson;
     return pixLoansByPerson.filter((g) => normalizeName(g.personName).includes(q));
   }, [pixLoansByPerson, selectedPeople, personName]);
 
@@ -1139,11 +1139,15 @@ export function BillingsPage() {
               {(() => {
                 const { groups, namedDebtorCount, isMultiDebtor: multi } =
                   groupBillingItemsByDebtor(previewBilling.items, previewBilling.personName);
+                const totalPeopleCount = namedDebtorCount || groups.length;
 
                 return (
                   <div className="space-y-5">
                     {groups.map((group) => (
-                      <div key={group.name} className="space-y-2.5">
+                      <div
+                        key={`${group.isNamedDebtor ? "named" : "other"}:${group.name}`}
+                        className="space-y-2.5"
+                      >
                         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FFF0F6] p-4">
                           <div>
                             <p className="text-[11px] font-bold uppercase text-[#796B74]">
@@ -1199,7 +1203,8 @@ export function BillingsPage() {
                       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#FF5097] bg-[#FFF0F6] p-4">
                         <div>
                           <p className="text-[11px] font-bold uppercase text-[#796B74]">
-                            Cobrança total ({namedDebtorCount || groups.length} pessoas)
+                            Cobrança total ({totalPeopleCount}{" "}
+                            {totalPeopleCount === 1 ? "pessoa" : "pessoas"})
                           </p>
                           <p className="text-sm font-extrabold text-[#352630]">
                             Cobrança múltipla
