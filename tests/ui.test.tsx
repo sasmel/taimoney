@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { Wallet } from "lucide-react";
+import { groupBillingItemsByDebtor } from "../src/shared/finance/billing-grouping";
 import { CurrencyInput } from "../src/client/components/ui/CurrencyInput";
 import { EmptyState } from "../src/client/components/ui/EmptyState";
 import { ToastProvider } from "../src/client/components/ui/Toast";
+import { createBillingPdfAsset } from "../src/client/lib/pdf-generator";
+import { PublicPixPayPage } from "../src/client/pages/PublicPixPayPage";
 import { LoginPage } from "../src/client/pages/auth/LoginPage";
 
 describe("Componentes de Interface — Taimoney", () => {
@@ -55,5 +58,115 @@ describe("Componentes de Interface — Taimoney", () => {
     expect(screen.getByLabelText("Senha")).toBeInTheDocument();
     expect(screen.getByText("Esqueci minha senha")).toBeInTheDocument();
     expect(screen.getByText("O acesso ao Taimoney é exclusivo por convite.")).toBeInTheDocument();
+  });
+
+  it("groupBillingItemsByDebtor agrupa corretamente sem inflar contagem com item pontual sem devedor", () => {
+    const res = groupBillingItemsByDebtor(
+      [
+        { modality: "card", description: "Mercado", amountCents: 10000, debtorName: "Vó Jak" },
+        { modality: "pix_loan", description: "Globoplay", amountCents: 1690, debtorName: "Avô Luiz" },
+        { modality: "one_off", description: "Taxa extra", amountCents: 500 },
+      ],
+      "Cobrança múltipla",
+    );
+
+    expect(res.namedDebtorCount).toBe(2);
+    expect(res.isMultiDebtor).toBe(true);
+    expect(res.groups.map((g) => g.name)).toEqual(["Vó Jak", "Avô Luiz", "Outros lançamentos"]);
+  });
+
+  it("createBillingPdfAsset gera PDF sem link externo e sem 'Responsável pagante'", async () => {
+    const OriginalImage = globalThis.Image;
+    class MockImage {
+      crossOrigin = "";
+      onerror: (() => void) | null = null;
+      onload: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => this.onerror?.());
+      }
+    }
+    globalThis.Image = MockImage as unknown as typeof Image;
+    try {
+      const asset = await createBillingPdfAsset({
+        id: "11111111-1111-4111-8111-111111111111",
+        personName: "Cobrança múltipla",
+        referenceMonth: "2026-12",
+        items: [
+          { modality: "card", description: "Valegás", amountCents: 7297, debtorName: "Vó Jak" },
+          { modality: "card", description: "Globoplay", amountCents: 1690, debtorName: "Avô Luiz" },
+        ],
+        totalAmountCents: 8987,
+        pixKey: "tailane@pix.com",
+        pixReceiverName: "Tailane",
+        pixBankName: "Inter",
+        status: "PENDING",
+        confirmedAt: null,
+        confirmedIncomeId: null,
+        notes: null,
+        createdAt: "2026-12-09T12:00:00.000Z",
+      });
+
+      expect(asset.sizeBytes).toBeGreaterThan(500);
+      const rawPdf = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(asset.blob);
+      });
+      expect(rawPdf).not.toContain("/URI");
+      expect(rawPdf).not.toContain("Responsável pagante");
+      expect(rawPdf).not.toContain("Toque aqui para copiar");
+    } finally {
+      globalThis.Image = OriginalImage;
+    }
+  });
+
+  it("PublicPixPayPage carrega fatura completa por ?id= com botões de cópia e banner de paga", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          item: {
+            id: "11111111-1111-4111-8111-111111111111",
+            personName: "Cobrança múltipla",
+            referenceMonth: "2026-12",
+            items: [
+              { modality: "card", description: "Valegás", amountCents: 7297, debtorName: "Vó Jak" },
+              { modality: "card", description: "Globoplay", amountCents: 1690, debtorName: "Avô Luiz" },
+            ],
+            totalAmountCents: 8987,
+            pixKey: "tailane@pix.com",
+            pixReceiverName: "Tailane",
+            pixBankName: "Inter",
+            status: "CONFIRMED",
+            notes: "Combinado até dia 10",
+            createdAt: "2026-12-09T12:00:00.000Z",
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    render(
+      <MemoryRouter initialEntries={["/pagar?id=11111111-1111-4111-8111-111111111111"]}>
+        <PublicPixPayPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Esta cobrança já foi confirmada como paga."),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByRole("heading", { name: "Fatura de Cobrança" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Vó Jak" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Avô Luiz" })).toBeInTheDocument();
+    expect(screen.getByText("Valegás")).toBeInTheDocument();
+    expect(screen.getByText("Globoplay")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Copiar Pix Copia e Cola/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Copiar chave Pix/i })).toBeInTheDocument();
+
+    fetchSpy.mockRestore();
   });
 });

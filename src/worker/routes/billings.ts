@@ -34,18 +34,37 @@ function parseItemsJson(raw: string) {
   }
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 publicBillingsRoutes.get("/:id", async (c) => {
   const id = c.req.param("id");
-  if (!id || id.length < 8) {
+  if (!id || !UUID_RE.test(id)) {
     return c.json({ error: "Cobrança não encontrada." }, 404);
   }
 
   const db = c.get("db");
-  const row = await db.select().from(billings).where(eq(billings.id, id)).get();
+  const row = await db
+    .select({
+      id: billings.id,
+      personName: billings.personName,
+      referenceMonth: billings.referenceMonth,
+      itemsJson: billings.itemsJson,
+      totalAmountCents: billings.totalAmountCents,
+      pixKey: billings.pixKey,
+      pixReceiverName: billings.pixReceiverName,
+      pixBankName: billings.pixBankName,
+      status: billings.status,
+      notes: billings.notes,
+      createdAt: billings.createdAt,
+    })
+    .from(billings)
+    .where(eq(billings.id, id))
+    .get();
   if (!row) {
     return c.json({ error: "Cobrança não encontrada." }, 404);
   }
 
+  c.header("Cache-Control", "no-store");
   return c.json({
     item: {
       id: row.id,

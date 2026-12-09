@@ -1,15 +1,10 @@
 import { jsPDF } from "jspdf";
 import QRCode from "qrcode";
+import { MODALITY_LABELS, groupBillingItemsByDebtor } from "@shared/finance/billing-grouping";
 import { formatBRL } from "@shared/finance/currency";
 import { formatDateBR, formatMonthBR } from "@shared/finance/dates";
 import { buildPixBrCode } from "@shared/finance/pix-brcode";
-import type { BillingItemEntry, BillingRecord, ReportsResponse } from "@/hooks/useAppQueries";
-
-const MODALITY_LABELS: Record<BillingItemEntry["modality"], string> = {
-  card: "Cartão",
-  pix_loan: "Empréstimo Pix",
-  one_off: "Cobrança pontual",
-};
+import type { BillingRecord, ReportsResponse } from "@/hooks/useAppQueries";
 
 const PAGE_WIDTH = 210; // A4 mm
 const PAGE_HEIGHT = 297; // A4 mm
@@ -235,34 +230,11 @@ export async function createBillingPdfAsset(
   y += 6;
 
   // Agrupa lançamentos por pessoa devedora (mantendo a ordem)
-  const debtorGroups: Array<{
-    name: string;
-    totalCents: number;
-    items: BillingItemEntry[];
-  }> = [];
-  const debtorGroupIndex = new Map<string, number>();
-
-  for (const item of billing.items) {
-    const rawName = (item.debtorName?.trim() || billing.personName).trim();
-    const key = rawName
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase();
-    const idx = debtorGroupIndex.get(key);
-    if (idx === undefined) {
-      debtorGroupIndex.set(key, debtorGroups.length);
-      debtorGroups.push({
-        name: rawName,
-        totalCents: item.amountCents,
-        items: [item],
-      });
-    } else {
-      debtorGroups[idx].totalCents += item.amountCents;
-      debtorGroups[idx].items.push(item);
-    }
-  }
-
-  const isMultiDebtor = debtorGroups.length > 1;
+  const {
+    groups: debtorGroups,
+    namedDebtorCount,
+    isMultiDebtor,
+  } = groupBillingItemsByDebtor(billing.items, billing.personName);
 
   // Cabeçalho da tabela de itens de uma pessoa
   const drawTableHeader = () => {
@@ -371,7 +343,7 @@ export async function createBillingPdfAsset(
     doc.setFontSize(8);
     doc.setTextColor(...COLORS.muted);
     doc.text(
-      `COBRANÇA TOTAL (${debtorGroups.length} PESSOAS)`,
+      `COBRANÇA TOTAL (${namedDebtorCount || debtorGroups.length} PESSOAS)`,
       MARGIN_X + 5,
       y + 6.5,
     );
@@ -394,11 +366,22 @@ export async function createBillingPdfAsset(
 
   // Bloco Pix (com QR Code + Chave Pix + Copia e Cola)
   const leftWidth = qrDataUrl ? CONTENT_WIDTH - 48 : CONTENT_WIDTH - 10;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  const pixKeyLines = doc.splitTextToSize(`Chave Pix: ${billing.pixKey}`, leftWidth);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  const titularLine = `Titular: ${billing.pixReceiverName}${
+    billing.pixBankName ? ` · Banco: ${billing.pixBankName}` : ""
+  }`;
+  const titularLines = doc.splitTextToSize(titularLine, leftWidth);
   const brCodeLines = brCode ? doc.splitTextToSize(brCode, leftWidth - 4) : [];
   const notesLines = billing.notes ? doc.splitTextToSize(`Observação: ${billing.notes}`, leftWidth) : [];
   const pixBoxH = Math.max(
     qrDataUrl ? 52 : 34,
-    26 +
+    17 +
+      pixKeyLines.length * 4.5 +
+      titularLines.length * 4.2 +
       (notesLines.length > 0 ? notesLines.length * 4 + 1 : 0) +
       (brCodeLines.length > 0 ? 8 + brCodeLines.length * 3.3 : 0),
   );
@@ -422,17 +405,14 @@ export async function createBillingPdfAsset(
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
   doc.setTextColor(...COLORS.text);
-  doc.text(`Chave Pix: ${billing.pixKey}`, px, py);
-  py += 4.8;
+  doc.text(pixKeyLines, px, py);
+  py += pixKeyLines.length * 4.5 + 0.5;
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   doc.setTextColor(...COLORS.text);
-  const titularLine = `Titular: ${billing.pixReceiverName}${
-    billing.pixBankName ? ` · Banco: ${billing.pixBankName}` : ""
-  }`;
-  doc.text(doc.splitTextToSize(titularLine, leftWidth), px, py);
-  py += 5;
+  doc.text(titularLines, px, py);
+  py += titularLines.length * 4.2 + 1;
 
   if (notesLines.length > 0) {
     doc.setFontSize(8);

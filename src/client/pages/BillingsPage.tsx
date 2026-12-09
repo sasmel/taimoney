@@ -15,9 +15,15 @@ import {
   Smartphone,
   Trash2,
 } from "lucide-react";
+import {
+  MODALITY_LABELS,
+  groupBillingItemsByDebtor,
+  normalizeDebtorName as normalizeName,
+} from "@shared/finance/billing-grouping";
 import { formatBRL } from "@shared/finance/currency";
 import { formatDateBR, formatMonthBR } from "@shared/finance/dates";
 import { buildPixBrCode } from "@shared/finance/pix-brcode";
+import { copyTextSafe } from "@/lib/clipboard";
 import { PdfPreviewModal } from "@/components/PdfPreviewModal";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -38,20 +44,6 @@ import {
 } from "@/hooks/useAppQueries";
 import { apiFetch } from "@/lib/api";
 import { createBillingPdfAsset, type GeneratedPdfAsset } from "@/lib/pdf-generator";
-
-const MODALITY_LABELS: Record<BillingItemEntry["modality"], string> = {
-  card: "Cartão",
-  pix_loan: "Empréstimo Pix",
-  one_off: "Cobrança pontual",
-};
-
-function normalizeName(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .toLowerCase();
-}
 
 export function BillingsPage() {
   const { month } = useMonth();
@@ -267,15 +259,29 @@ export function BillingsPage() {
 
   const handleSelectAllMatching = () => {
     const cardIds: string[] = [];
+    const matchingNames = new Map<string, string>();
     for (const g of matchingCardGroups) {
+      if (g.items.length > 0) {
+        matchingNames.set(normalizeName(g.name), g.name);
+      }
       for (const it of g.items) cardIds.push(it.installmentId);
     }
     const loanIds: string[] = [];
     for (const g of matchingLoanGroups) {
+      if (g.items.length > 0) {
+        matchingNames.set(normalizeName(g.personName), g.personName);
+      }
       for (const it of g.items) loanIds.push(it.id);
     }
     setSelectedCardInstallmentIds(cardIds);
     setSelectedLoanIds(loanIds);
+
+    const uniqueNames = Array.from(matchingNames.values());
+    if (uniqueNames.length === 1) {
+      setPersonName(uniqueNames[0]);
+    } else if (uniqueNames.length > 1) {
+      setPersonName("Cobrança múltipla");
+    }
   };
 
   const handleClearSelection = () => {
@@ -334,31 +340,6 @@ export function BillingsPage() {
         ? window.location.origin
         : "https://taimoney.s4muk4z.workers.dev";
     return `${origin}/pagar?id=${encodeURIComponent(record.id)}`;
-  };
-
-  const copyTextSafe = async (text: string): Promise<boolean> => {
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text);
-        return true;
-      }
-    } catch {
-      // fallback abaixo
-    }
-    try {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      const ok = document.execCommand("copy");
-      document.body.removeChild(ta);
-      return ok;
-    } catch {
-      return false;
-    }
   };
 
   const handleCopyBillingLink = async (record: BillingRecord) => {
@@ -441,7 +422,11 @@ export function BillingsPage() {
     const resolvedPersonName =
       distinctDebtors.length > 1
         ? "Cobrança múltipla"
-        : personName.trim() || distinctDebtors[0] || "";
+        : distinctDebtors.length === 1
+          ? distinctDebtors[0]
+          : personName.trim() === "Cobrança múltipla"
+            ? ""
+            : personName.trim();
     if (resolvedPersonName.length < 2) {
       toast.error("Informe o nome da pessoa cobrada.");
       return;
@@ -508,12 +493,15 @@ export function BillingsPage() {
       toast.error("Salve sua chave Pix de recebimento acima antes de gerar as cobranças.");
       return;
     }
-    if (personName.trim().length < 2) {
-      toast.error("Informe o nome da pessoa cobrada.");
-      return;
-    }
     if (combinedItems.length === 0) {
       toast.error("Selecione pelo menos um item para gerar cobranças separadas.");
+      return;
+    }
+    const fallbackPerson =
+      personName.trim() === "Cobrança múltipla" ? "" : personName.trim();
+    const hasMissingDebtor = combinedItems.some((item) => !item.debtorName?.trim());
+    if (hasMissingDebtor && fallbackPerson.length < 2) {
+      toast.error("Informe o nome da pessoa cobrada.");
       return;
     }
 
@@ -524,7 +512,7 @@ export function BillingsPage() {
         const res = await apiFetch<{ item: BillingRecord }>(`/api/billings?panel=${panel}`, {
           method: "POST",
           body: JSON.stringify({
-            personName: item.debtorName?.trim() || personName.trim(),
+            personName: item.debtorName?.trim() || fallbackPerson,
             referenceMonth: month,
             items: [item],
             notes: notes.trim() || null,
@@ -699,7 +687,6 @@ export function BillingsPage() {
                       setSelectedPeople([]);
                     }
                   }}
-                  required
                 />
                 {suggestedPeople.length > 0 && (
                   <div className="space-y-1">
@@ -1150,25 +1137,8 @@ export function BillingsPage() {
               </div>
 
               {(() => {
-                const groups: Array<{
-                  name: string;
-                  totalCents: number;
-                  items: BillingItemEntry[];
-                }> = [];
-                const idxMap = new Map<string, number>();
-                for (const it of previewBilling.items) {
-                  const name = (it.debtorName?.trim() || previewBilling.personName).trim();
-                  const key = normalizeName(name);
-                  const idx = idxMap.get(key);
-                  if (idx === undefined) {
-                    idxMap.set(key, groups.length);
-                    groups.push({ name, totalCents: it.amountCents, items: [it] });
-                  } else {
-                    groups[idx].totalCents += it.amountCents;
-                    groups[idx].items.push(it);
-                  }
-                }
-                const multi = groups.length > 1;
+                const { groups, namedDebtorCount, isMultiDebtor: multi } =
+                  groupBillingItemsByDebtor(previewBilling.items, previewBilling.personName);
 
                 return (
                   <div className="space-y-5">
@@ -1177,7 +1147,11 @@ export function BillingsPage() {
                         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FFF0F6] p-4">
                           <div>
                             <p className="text-[11px] font-bold uppercase text-[#796B74]">
-                              {multi ? "Cobrança de" : "Cobrança para"}
+                              {group.isNamedDebtor
+                                ? multi
+                                  ? "Cobrança de"
+                                  : "Cobrança para"
+                                : "Itens adicionais"}
                             </p>
                             <p className="font-display text-xl text-[#352630]">{group.name}</p>
                           </div>
@@ -1191,12 +1165,12 @@ export function BillingsPage() {
                           </div>
                         </div>
 
-                        <table className="w-full border-collapse text-xs">
+                        <table className="w-full border-collapse text-xs" aria-label={`Itens de ${group.name}`}>
                           <thead>
                             <tr className="border-b border-[#F0E5EB] text-left text-[#796B74]">
-                              <th className="py-2 pr-2">Tipo</th>
-                              <th className="py-2 pr-2">Descrição</th>
-                              <th className="py-2 text-right">Valor</th>
+                              <th scope="col" className="py-2 pr-2">Tipo</th>
+                              <th scope="col" className="py-2 pr-2">Descrição</th>
+                              <th scope="col" className="py-2 text-right">Valor</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -1225,7 +1199,7 @@ export function BillingsPage() {
                       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#FF5097] bg-[#FFF0F6] p-4">
                         <div>
                           <p className="text-[11px] font-bold uppercase text-[#796B74]">
-                            Cobrança total ({groups.length} pessoas)
+                            Cobrança total ({namedDebtorCount || groups.length} pessoas)
                           </p>
                           <p className="text-sm font-extrabold text-[#352630]">
                             Cobrança múltipla
@@ -1251,7 +1225,7 @@ export function BillingsPage() {
                     <p className="text-xs font-bold uppercase text-[#4e610d]">
                       Dados para Pagamento via Pix
                     </p>
-                    <p className="text-sm font-extrabold text-[#352630]">
+                    <p className="text-sm font-extrabold text-[#352630] break-all">
                       Chave Pix: <span className="select-all">{previewBilling.pixKey}</span>
                     </p>
                     <p className="text-xs text-[#352630]">

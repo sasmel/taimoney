@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import QRCode from "qrcode";
 import { Check, CheckCircle2, Copy, QrCode, Smartphone } from "lucide-react";
+import { MODALITY_LABELS, groupBillingItemsByDebtor } from "@shared/finance/billing-grouping";
 import { formatBRL } from "@shared/finance/currency";
 import { formatDateBR, formatMonthBR } from "@shared/finance/dates";
 import { buildPixBrCode } from "@shared/finance/pix-brcode";
 import type { BillingItemEntry } from "@/hooks/useAppQueries";
+import { copyTextSafe } from "@/lib/clipboard";
 import { BrandLogo } from "@/components/BrandLogo";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -23,45 +25,6 @@ interface PublicBillingData {
   status: string;
   notes: string | null;
   createdAt: string;
-}
-
-const MODALITY_LABELS: Record<BillingItemEntry["modality"], string> = {
-  card: "Cartão",
-  pix_loan: "Empréstimo Pix",
-  one_off: "Cobrança pontual",
-};
-
-function normalizeName(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .toLowerCase();
-}
-
-async function copyTextSafe(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // fallback abaixo
-  }
-  try {
-    const textarea = document.createElement("textarea");
-    textarea.value = text;
-    textarea.style.position = "fixed";
-    textarea.style.opacity = "0";
-    document.body.appendChild(textarea);
-    textarea.focus();
-    textarea.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(textarea);
-    return ok;
-  } catch {
-    return false;
-  }
 }
 
 export function PublicPixPayPage() {
@@ -137,6 +100,16 @@ export function PublicPixPayPage() {
 
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
   const [copiedType, setCopiedType] = useState<"brcode" | "key" | null>(null);
+  const [copyStatusMessage, setCopyStatusMessage] = useState<string>("");
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!brCode) {
@@ -160,41 +133,36 @@ export function PublicPixPayPage() {
     };
   }, [brCode]);
 
-  const debtorGroups = useMemo(() => {
-    if (!billing) return [];
-    const groups: Array<{
-      name: string;
-      totalCents: number;
-      items: BillingItemEntry[];
-    }> = [];
-    const idxMap = new Map<string, number>();
-
-    for (const item of billing.items) {
-      const name = (item.debtorName?.trim() || billing.personName).trim();
-      const key = normalizeName(name);
-      const idx = idxMap.get(key);
-      if (idx === undefined) {
-        idxMap.set(key, groups.length);
-        groups.push({ name, totalCents: item.amountCents, items: [item] });
-      } else {
-        groups[idx].totalCents += item.amountCents;
-        groups[idx].items.push(item);
-      }
-    }
-    return groups;
+  const grouped = useMemo(() => {
+    if (!billing) return { groups: [], namedDebtorCount: 0, isMultiDebtor: false };
+    return groupBillingItemsByDebtor(billing.items, billing.personName);
   }, [billing]);
 
   const handleCopy = async (type: "brcode" | "key", value: string) => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
     const ok = await copyTextSafe(value);
     if (ok) {
       setCopiedType(type);
-      window.setTimeout(() => setCopiedType(null), 3000);
+      setCopyStatusMessage(
+        type === "brcode"
+          ? "Pix Copia e Cola copiado para a área de transferência."
+          : "Chave Pix copiada para a área de transferência.",
+      );
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedType(null);
+        setCopyStatusMessage("");
+      }, 3000);
+    } else {
+      setCopiedType(null);
+      setCopyStatusMessage("Não foi possível copiar automaticamente. Selecione o texto manualmente.");
     }
   };
 
   if (loadingBilling) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#fffbfd] p-4 text-[#352630]">
+      <main className="flex min-h-screen items-center justify-center bg-[#fffbfd] p-4 text-[#352630]">
         <Card className="w-full max-w-md space-y-4 p-8 text-center">
           <div className="flex justify-center">
             <img
@@ -203,34 +171,36 @@ export function PublicPixPayPage() {
               className="h-12 w-12 animate-pulse"
             />
           </div>
+          <h1 className="font-display text-lg text-[#352630]">Fatura de Cobrança</h1>
           <p className="text-sm font-bold text-[#796b74]">Carregando fatura de cobrança...</p>
         </Card>
-      </div>
+      </main>
     );
   }
 
   if (billingError || (!billing && !legacyPixKey)) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#fffbfd] p-4 text-[#352630]">
+      <main className="flex min-h-screen items-center justify-center bg-[#fffbfd] p-4 text-[#352630]">
         <Card className="w-full max-w-md space-y-4 p-6 text-center">
           <div className="flex justify-center">
             <BrandLogo variant="full" className="h-14" />
           </div>
+          <h1 className="font-display text-lg text-[#352630]">Link indisponível</h1>
           <p className="text-sm font-bold text-[#796b74]">
             {billingError || "Link de pagamento inválido ou incompleto."}
           </p>
         </Card>
-      </div>
+      </main>
     );
   }
 
   // Modo completo: Fatura com todo o descritivo igual ao PDF
   if (billing) {
-    const multi = debtorGroups.length > 1;
+    const { groups: debtorGroups, namedDebtorCount, isMultiDebtor } = grouped;
     const isConfirmed = billing.status === "CONFIRMED";
 
     return (
-      <div className="min-h-screen bg-[#f4eff2] px-3 py-5 text-[#352630] sm:px-6 sm:py-8">
+      <main className="min-h-screen bg-[#f4eff2] px-3 py-5 text-[#352630] sm:px-6 sm:py-8">
         <div className="mx-auto w-full max-w-[794px] space-y-5 rounded-3xl border border-[#f0e5eb] bg-white p-5 shadow-xl sm:p-8">
           {/* Cabeçalho */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#FF5097] pb-4">
@@ -242,7 +212,7 @@ export function PublicPixPayPage() {
               />
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="font-display text-xl text-[#352630]">Fatura de Cobrança</p>
+                  <h1 className="font-display text-xl text-[#352630]">Fatura de Cobrança</h1>
                   {isConfirmed && (
                     <Badge variant="lime">
                       <CheckCircle2 className="h-3 w-3" />
@@ -261,20 +231,34 @@ export function PublicPixPayPage() {
             </div>
           </div>
 
+          {isConfirmed && (
+            <div
+              role="status"
+              className="flex items-center gap-2 rounded-2xl border border-[#cfe35b] bg-[#f6fad9] px-4 py-3 text-xs font-bold text-[#4e610d]"
+            >
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>Esta cobrança já foi confirmada como paga.</span>
+            </div>
+          )}
+
           {/* Grupos por pessoa + tabela de itens */}
           <div className="space-y-5">
             {debtorGroups.map((group) => (
-              <div key={group.name} className="space-y-2.5">
+              <section key={group.name} className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FFF0F6] p-4">
                   <div>
                     <p className="text-[11px] font-bold uppercase text-[#796B74]">
-                      {multi ? "Cobrança de" : "Cobrança para"}
+                      {group.isNamedDebtor
+                        ? isMultiDebtor
+                          ? "Cobrança de"
+                          : "Cobrança para"
+                        : "Itens adicionais"}
                     </p>
-                    <p className="font-display text-xl text-[#352630]">{group.name}</p>
+                    <h2 className="font-display text-xl text-[#352630]">{group.name}</h2>
                   </div>
                   <div className="text-right">
                     <p className="text-[11px] font-bold uppercase text-[#796B74]">
-                      {multi ? "Subtotal" : "Valor total a pagar"}
+                      {isMultiDebtor ? "Subtotal" : isConfirmed ? "Valor pago" : "Valor total a pagar"}
                     </p>
                     <p className="text-2xl font-extrabold tabular-nums text-[#B80D57]">
                       {formatBRL(group.totalCents)}
@@ -283,12 +267,18 @@ export function PublicPixPayPage() {
                 </div>
 
                 <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-xs">
+                  <table className="w-full border-collapse text-xs" aria-label={`Itens de ${group.name}`}>
                     <thead>
                       <tr className="border-b border-[#F0E5EB] text-left text-[#796B74]">
-                        <th className="py-2 pr-2">Tipo</th>
-                        <th className="py-2 pr-2">Descrição</th>
-                        <th className="py-2 text-right">Valor</th>
+                        <th scope="col" className="py-2 pr-2">
+                          Tipo
+                        </th>
+                        <th scope="col" className="py-2 pr-2">
+                          Descrição
+                        </th>
+                        <th scope="col" className="py-2 text-right">
+                          Valor
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -311,20 +301,20 @@ export function PublicPixPayPage() {
                     </tbody>
                   </table>
                 </div>
-              </div>
+              </section>
             ))}
 
-            {multi && (
+            {isMultiDebtor && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#FF5097] bg-[#FFF0F6] p-4">
                 <div>
                   <p className="text-[11px] font-bold uppercase text-[#796B74]">
-                    Cobrança total ({debtorGroups.length} pessoas)
+                    Cobrança total ({namedDebtorCount || debtorGroups.length} pessoas)
                   </p>
                   <p className="text-sm font-extrabold text-[#352630]">Cobrança múltipla</p>
                 </div>
                 <div className="text-right">
                   <p className="text-[11px] font-bold uppercase text-[#796B74]">
-                    Valor total a pagar
+                    {isConfirmed ? "Valor pago" : "Valor total a pagar"}
                   </p>
                   <p className="text-2xl font-extrabold tabular-nums text-[#B80D57]">
                     {formatBRL(billing.totalAmountCents)}
@@ -335,12 +325,12 @@ export function PublicPixPayPage() {
           </div>
 
           {/* Bloco de Pagamento via Pix */}
-          <div className="space-y-4 rounded-2xl border border-[#cfe35b] bg-[#F6FAD9] p-4 sm:p-5">
+          <section className="space-y-4 rounded-2xl border border-[#cfe35b] bg-[#F6FAD9] p-4 sm:p-5">
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
               <div className="min-w-0 flex-1 space-y-2">
-                <p className="text-xs font-bold uppercase text-[#4e610d]">
+                <h2 className="text-xs font-bold uppercase text-[#4e610d]">
                   Dados para Pagamento via Pix
-                </p>
+                </h2>
                 <p className="text-sm font-extrabold text-[#352630] break-all">
                   Chave Pix: <span className="select-all">{billing.pixKey}</span>
                 </p>
@@ -357,16 +347,17 @@ export function PublicPixPayPage() {
                     <Button
                       type="button"
                       size="md"
-                      onClick={() => handleCopy("brcode", brCode)}
+                      className="h-auto min-h-10 py-2 whitespace-normal text-center"
+                      onClick={() => void handleCopy("brcode", brCode)}
                     >
                       {copiedType === "brcode" ? (
                         <>
-                          <Check className="h-4 w-4" />
+                          <Check className="h-4 w-4 shrink-0" />
                           Pix Copia e Cola copiado!
                         </>
                       ) : (
                         <>
-                          <Copy className="h-4 w-4" />
+                          <Copy className="h-4 w-4 shrink-0" />
                           Copiar Pix Copia e Cola (com valor)
                         </>
                       )}
@@ -377,20 +368,25 @@ export function PublicPixPayPage() {
                     type="button"
                     size="md"
                     variant="secondary"
-                    onClick={() => handleCopy("key", billing.pixKey)}
+                    className="h-auto min-h-10 py-2 whitespace-normal text-center"
+                    onClick={() => void handleCopy("key", billing.pixKey)}
                   >
                     {copiedType === "key" ? (
                       <>
-                        <Check className="h-4 w-4" />
+                        <Check className="h-4 w-4 shrink-0" />
                         Chave Pix copiada!
                       </>
                     ) : (
                       <>
-                        <Smartphone className="h-4 w-4" />
-                        Copiar chave Pix ({billing.pixKey})
+                        <Smartphone className="h-4 w-4 shrink-0" />
+                        Copiar chave Pix
                       </>
                     )}
                   </Button>
+                </div>
+
+                <div aria-live="polite" className="min-h-4 text-[11px] font-bold text-[#4e610d]">
+                  {copyStatusMessage}
                 </div>
               </div>
 
@@ -423,7 +419,7 @@ export function PublicPixPayPage() {
               Abra o app do seu banco → <strong>Pix</strong> → <strong>Pix Copia e Cola</strong> e
               cole o código (ou copie apenas a chave Pix acima para digitar).
             </p>
-          </div>
+          </section>
 
           {/* Rodapé */}
           <div className="flex items-center justify-between border-t border-[#F0E5EB] pt-3 text-[11px] text-[#796B74]">
@@ -435,17 +431,17 @@ export function PublicPixPayPage() {
             <span className="font-bold">Total: {formatBRL(billing.totalAmountCents)}</span>
           </div>
         </div>
-      </div>
+      </main>
     );
   }
 
   // Fallback para links legados (?chave=...&valor=...)
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#fffbfd] p-4 text-[#352630]">
+    <main className="flex min-h-screen items-center justify-center bg-[#fffbfd] p-4 text-[#352630]">
       <div className="w-full max-w-md space-y-4">
         <div className="flex flex-col items-center gap-1 text-center">
           <BrandLogo variant="full" className="h-14" />
-          <p className="text-xs font-semibold text-[#796b74]">Pagamento rápido via Pix</p>
+          <h1 className="text-xs font-semibold text-[#796b74]">Pagamento rápido via Pix</h1>
         </div>
 
         <Card className="space-y-5 border-2 border-[#ff5097]/30 bg-white p-6 text-[#352630] shadow-lg">
@@ -488,17 +484,17 @@ export function PublicPixPayPage() {
               <Button
                 type="button"
                 size="lg"
-                className="w-full"
-                onClick={() => handleCopy("brcode", brCode)}
+                className="h-auto min-h-12 w-full py-2 whitespace-normal text-center"
+                onClick={() => void handleCopy("brcode", brCode)}
               >
                 {copiedType === "brcode" ? (
                   <>
-                    <Check className="h-4 w-4" />
+                    <Check className="h-4 w-4 shrink-0" />
                     Pix Copia e Cola copiado!
                   </>
                 ) : (
                   <>
-                    <Copy className="h-4 w-4" />
+                    <Copy className="h-4 w-4 shrink-0" />
                     Copiar Pix Copia e Cola (com valor)
                   </>
                 )}
@@ -509,21 +505,25 @@ export function PublicPixPayPage() {
               type="button"
               size="md"
               variant="secondary"
-              className="w-full"
-              onClick={() => handleCopy("key", pixKey)}
+              className="h-auto min-h-10 w-full py-2 whitespace-normal text-center"
+              onClick={() => void handleCopy("key", pixKey)}
             >
               {copiedType === "key" ? (
                 <>
-                  <Check className="h-4 w-4" />
+                  <Check className="h-4 w-4 shrink-0" />
                   Chave Pix copiada!
                 </>
               ) : (
                 <>
-                  <Smartphone className="h-4 w-4" />
-                  Copiar apenas a chave Pix ({pixKey})
+                  <Smartphone className="h-4 w-4 shrink-0" />
+                  Copiar chave Pix
                 </>
               )}
             </Button>
+
+            <div aria-live="polite" className="min-h-4 text-center text-[11px] font-bold text-[#4e610d]">
+              {copyStatusMessage}
+            </div>
           </div>
 
           {brCode && (
@@ -543,6 +543,6 @@ export function PublicPixPayPage() {
           </p>
         </Card>
       </div>
-    </div>
+    </main>
   );
 }

@@ -62,6 +62,10 @@ app.use(
   "/api/account/*",
   rateLimit({ windowMs: 60_000, maxRequests: 20, keyPrefix: "account" }),
 );
+app.use(
+  "/api/public/billings/*",
+  rateLimit({ windowMs: 60_000, maxRequests: 60, keyPrefix: "public-billings" }),
+);
 
 // Bloqueio explícito do cadastro público no Better Auth
 app.all("/api/auth/sign-up/*", (c) => {
