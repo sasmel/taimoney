@@ -351,7 +351,7 @@ export function PublicPixPayPage() {
                     <Button
                       type="button"
                       size="md"
-                      className="h-auto min-h-10 py-2 whitespace-normal text-center"
+                      className="h-auto min-h-10 py-2 whitespace-normal text-center focus-visible:outline-[#b80d57]"
                       onClick={() => void handleCopy("brcode", brCode)}
                     >
                       {copiedType === "brcode" ? (
@@ -372,7 +372,7 @@ export function PublicPixPayPage() {
                     type="button"
                     size="md"
                     variant="secondary"
-                    className="h-auto min-h-10 py-2 whitespace-normal text-center"
+                    className="h-auto min-h-10 py-2 whitespace-normal text-center focus-visible:outline-[#b80d57]"
                     onClick={() => void handleCopy("key", billing.pixKey)}
                   >
                     {copiedType === "key" ? (
@@ -426,13 +426,13 @@ export function PublicPixPayPage() {
           </section>
 
           {/* Rodapé */}
-          <div className="flex items-center justify-between border-t border-[#F0E5EB] pt-3 text-[11px] text-[#796B74]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F0E5EB] pt-3 text-[11px] text-[#796B74]">
             <div className="flex items-center gap-2">
-              <img src="/branding/taimoney-symbol.svg" alt="Taimoney" className="h-5 w-5" />
+              <img src="/branding/taimoney-symbol.svg" alt="" aria-hidden="true" className="h-5 w-5" />
               <span className="font-bold text-[#352630]">Taimoney®</span>
               <span>— Controle Financeiro Pessoal</span>
             </div>
-            <span className="font-bold">Total: {formatBRL(billing.totalAmountCents)}</span>
+            <span className="shrink-0 font-bold">Total: {formatBRL(billing.totalAmountCents)}</span>
           </div>
         </div>
       </main>

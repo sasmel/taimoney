@@ -17,7 +17,9 @@ import {
 } from "lucide-react";
 import {
   MODALITY_LABELS,
+  MULTI_BILLING_LABEL,
   groupBillingItemsByDebtor,
+  isMultiBillingLabel,
   normalizeDebtorName as normalizeName,
 } from "@shared/finance/billing-grouping";
 import { formatBRL } from "@shared/finance/currency";
@@ -120,7 +122,7 @@ export function BillingsPage() {
       return cardDebtsByPerson.filter((g) => selectedSet.has(normalizeName(g.name)));
     }
     const q = normalizeName(personName);
-    if (!q || q === normalizeName("Cobrança múltipla")) return cardDebtsByPerson;
+    if (!q || isMultiBillingLabel(q)) return cardDebtsByPerson;
     return cardDebtsByPerson.filter((g) => normalizeName(g.name).includes(q));
   }, [cardDebtsByPerson, selectedPeople, personName]);
 
@@ -130,7 +132,7 @@ export function BillingsPage() {
       return pixLoansByPerson.filter((g) => selectedSet.has(normalizeName(g.personName)));
     }
     const q = normalizeName(personName);
-    if (!q || q === normalizeName("Cobrança múltipla")) return pixLoansByPerson;
+    if (!q || isMultiBillingLabel(q)) return pixLoansByPerson;
     return pixLoansByPerson.filter((g) => normalizeName(g.personName).includes(q));
   }, [pixLoansByPerson, selectedPeople, personName]);
 
@@ -317,7 +319,7 @@ export function BillingsPage() {
     const oneOffDebtor =
       selectedPeople.length === 1
         ? selectedPeople[0]
-        : personName.trim() && personName.trim() !== "Cobrança múltipla"
+        : personName.trim() && !isMultiBillingLabel(personName)
           ? personName.trim()
           : undefined;
     setOneOffItems((prev) => [
@@ -394,7 +396,7 @@ export function BillingsPage() {
         txid: "TAIMONEY",
       });
       const [asset, qrUrl] = await Promise.all([
-        createBillingPdfAsset(record),
+        createBillingPdfAsset(record, buildPayUrl(record)),
         brCode
           ? QRCode.toDataURL(brCode, {
               width: 220,
@@ -421,10 +423,10 @@ export function BillingsPage() {
     }
     const resolvedPersonName =
       distinctDebtors.length > 1
-        ? "Cobrança múltipla"
+        ? MULTI_BILLING_LABEL
         : distinctDebtors.length === 1
           ? distinctDebtors[0]
-          : personName.trim() === "Cobrança múltipla"
+          : isMultiBillingLabel(personName)
             ? ""
             : personName.trim();
     if (resolvedPersonName.length < 2) {
@@ -497,8 +499,7 @@ export function BillingsPage() {
       toast.error("Selecione pelo menos um item para gerar cobranças separadas.");
       return;
     }
-    const fallbackPerson =
-      personName.trim() === "Cobrança múltipla" ? "" : personName.trim();
+    const fallbackPerson = isMultiBillingLabel(personName) ? "" : personName.trim();
     const hasMissingDebtor = combinedItems.some((item) => !item.debtorName?.trim());
     if (hasMissingDebtor && fallbackPerson.length < 2) {
       toast.error("Informe o nome da pessoa cobrada.");

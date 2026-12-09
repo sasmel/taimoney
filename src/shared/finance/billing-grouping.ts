@@ -29,6 +29,12 @@ export function normalizeDebtorName(value: string): string {
     .toLowerCase();
 }
 
+export const MULTI_BILLING_LABEL = "Cobrança múltipla";
+
+export function isMultiBillingLabel(value: string): boolean {
+  return normalizeDebtorName(value) === normalizeDebtorName(MULTI_BILLING_LABEL);
+}
+
 export function groupBillingItemsByDebtor<T extends BillingGroupableItem>(
   items: T[],
   fallbackPersonName: string,
@@ -39,7 +45,7 @@ export function groupBillingItemsByDebtor<T extends BillingGroupableItem>(
 } {
   const groups: DebtorGroup<T>[] = [];
   const idxMap = new Map<string, number>();
-  const isGenericMulti = normalizeDebtorName(fallbackPersonName) === normalizeDebtorName("Cobrança múltipla");
+  const isGenericMulti = isMultiBillingLabel(fallbackPersonName);
 
   for (const item of items) {
     const explicitName = item.debtorName?.trim();

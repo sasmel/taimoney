@@ -157,6 +157,7 @@ function finalizePdfAsset(doc: jsPDF, filename: string, shareTitle: string): Gen
 
 export async function createBillingPdfAsset(
   billing: BillingRecord,
+  payUrl?: string,
 ): Promise<GeneratedPdfAsset> {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const logo = await loadTaimoneyLogo();
@@ -373,11 +374,11 @@ export async function createBillingPdfAsset(
     y += totalBoxH + 6;
   }
 
-  // Bloco Pix (com QR Code + Chave Pix + Copia e Cola)
+  // Bloco Pix (com QR Code + Chave Pix isolada + Copia e Cola + botão de link)
   const leftWidth = qrDataUrl ? CONTENT_WIDTH - 48 : CONTENT_WIDTH - 10;
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  const pixKeyLines = doc.splitTextToSize(`Chave Pix: ${billing.pixKey}`, leftWidth);
+  doc.setFont("courier", "bold");
+  doc.setFontSize(8.5);
+  const pixKeyLines = doc.splitTextToSize(billing.pixKey, leftWidth - 4);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   const titularLine = `Titular: ${billing.pixReceiverName}${
@@ -386,13 +387,17 @@ export async function createBillingPdfAsset(
   const titularLines = doc.splitTextToSize(titularLine, leftWidth);
   const brCodeLines = brCode ? doc.splitTextToSize(brCode, leftWidth - 4) : [];
   const notesLines = billing.notes ? doc.splitTextToSize(`Observação: ${billing.notes}`, leftWidth) : [];
+
+  const keyBoxH = pixKeyLines.length * 3.8 + 3;
+  const codeBoxH = brCodeLines.length > 0 ? brCodeLines.length * 3.2 + 3 : 0;
   const pixBoxH = Math.max(
-    qrDataUrl ? 52 : 34,
+    qrDataUrl ? 56 : 40,
     17 +
-      pixKeyLines.length * 4.5 +
       titularLines.length * 4.2 +
       (notesLines.length > 0 ? notesLines.length * 4 + 1 : 0) +
-      (brCodeLines.length > 0 ? 8 + brCodeLines.length * 3.3 : 0),
+      (4 + keyBoxH + 3) +
+      (brCodeLines.length > 0 ? 4 + codeBoxH + 3 : 0) +
+      (payUrl ? 10 : 0),
   );
 
   ensureSpace(pixBoxH + 6);
@@ -409,13 +414,7 @@ export async function createBillingPdfAsset(
   doc.setFontSize(8.5);
   doc.setTextColor(...COLORS.limeText);
   doc.text("DADOS PARA PAGAMENTO VIA PIX", px, py);
-  py += 5.5;
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  doc.setTextColor(...COLORS.text);
-  doc.text(pixKeyLines, px, py);
-  py += pixKeyLines.length * 4.5 + 0.5;
+  py += 5;
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
@@ -430,15 +429,32 @@ export async function createBillingPdfAsset(
     py += notesLines.length * 4 + 1;
   }
 
-  // Pix Copia e Cola
+  // Chave Pix em bloco limpo e isolado
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7);
+  doc.setTextColor(...COLORS.limeText);
+  doc.text("CHAVE PIX (PARA DIGITAR OU COPIAR):", px, py);
+  py += 2;
+
+  doc.setFillColor(...COLORS.white);
+  doc.setDrawColor(...COLORS.limeBorder);
+  doc.setLineWidth(0.25);
+  doc.roundedRect(px, py, leftWidth, keyBoxH, 2, 2, "FD");
+
+  doc.setFont("courier", "bold");
+  doc.setFontSize(8.5);
+  doc.setTextColor(...COLORS.text);
+  doc.text(pixKeyLines, px + 2, py + 4);
+  py += keyBoxH + 3.5;
+
+  // Pix Copia e Cola em bloco limpo e isolado
   if (brCodeLines.length > 0) {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7);
     doc.setTextColor(...COLORS.limeText);
     doc.text("PIX COPIA E COLA (VALOR JÁ PREENCHIDO):", px, py);
-    py += 2.2;
+    py += 2;
 
-    const codeBoxH = brCodeLines.length * 3.2 + 3;
     doc.setFillColor(...COLORS.white);
     doc.setDrawColor(...COLORS.limeBorder);
     doc.setLineWidth(0.25);
@@ -448,6 +464,21 @@ export async function createBillingPdfAsset(
     doc.setFontSize(6.5);
     doc.setTextColor(...COLORS.text);
     doc.text(brCodeLines, px + 2, py + 3.4);
+    py += codeBoxH + 3.5;
+  }
+
+  // Botão opcional para abrir o link de pagamento com 1 clique
+  if (payUrl) {
+    const btnText = "Abrir link para copiar Pix com 1 clique";
+    const btnW = Math.min(leftWidth, 76);
+    const btnH = 7;
+    doc.setFillColor(...COLORS.primary);
+    doc.roundedRect(px, py, btnW, btnH, 2.5, 2.5, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.8);
+    doc.setTextColor(...COLORS.white);
+    doc.text(btnText, px + 3, py + 4.7);
+    doc.link(px, py, btnW, btnH, { url: payUrl });
   }
 
   // QR Code à direita
