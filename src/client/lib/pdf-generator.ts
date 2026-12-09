@@ -389,7 +389,11 @@ export async function createBillingPdfAsset(
     billing.pixBankName ? ` · Banco: ${billing.pixBankName}` : ""
   }`;
   const titularLines = doc.splitTextToSize(titularLine, leftWidth);
+  doc.setFont("courier", "normal");
+  doc.setFontSize(6.5);
   const brCodeLines = brCode ? doc.splitTextToSize(brCode, leftWidth - 4) : [];
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
   const notesLines = billing.notes ? doc.splitTextToSize(`Observação: ${billing.notes}`, leftWidth) : [];
 
   const keyBoxH = pixKeyLines.length * 3.8 + 3;
@@ -476,7 +480,7 @@ export async function createBillingPdfAsset(
     const btnText = "Abrir link para copiar Pix com 1 clique";
     const btnW = Math.min(leftWidth, 76);
     const btnH = 7;
-    doc.setFillColor(...COLORS.primary);
+    doc.setFillColor(...COLORS.primaryStrong);
     doc.roundedRect(px, py, btnW, btnH, 2.5, 2.5, "F");
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7.8);

@@ -705,7 +705,7 @@ export function BillingsPage() {
                             type="button"
                             aria-pressed={isSelected}
                             onClick={() => handleSelectPersonQuick(name)}
-                            className={`rounded-full border px-3 py-1 text-xs font-bold cursor-pointer transition-colors ${
+                            className={`rounded-full border px-3 py-1 text-xs font-bold cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary-strong)] ${
                               isSelected
                                 ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-[var(--color-primary-ink)]"
                                 : "border-[var(--color-border)] bg-[var(--color-pink-soft)] text-[var(--color-text)] hover:border-[var(--color-primary)]"
@@ -726,7 +726,7 @@ export function BillingsPage() {
                       type="button"
                       aria-pressed={cardScope === "all"}
                       onClick={() => setCardScope("all")}
-                      className={`rounded-full px-2.5 py-0.5 font-bold cursor-pointer transition-colors ${
+                      className={`rounded-full px-2.5 py-0.5 font-bold cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary-strong)] ${
                         cardScope === "all"
                           ? "bg-[var(--color-primary)] text-[var(--color-primary-ink)]"
                           : "bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)]"
@@ -738,7 +738,7 @@ export function BillingsPage() {
                       type="button"
                       aria-pressed={cardScope === "month"}
                       onClick={() => setCardScope("month")}
-                      className={`rounded-full px-2.5 py-0.5 font-bold cursor-pointer transition-colors ${
+                      className={`rounded-full px-2.5 py-0.5 font-bold cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary-strong)] ${
                         cardScope === "month"
                           ? "bg-[var(--color-primary)] text-[var(--color-primary-ink)]"
                           : "bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)]"
@@ -937,6 +937,7 @@ export function BillingsPage() {
                     <Button
                       type="button"
                       variant="secondary"
+                      className="focus-visible:outline-[var(--color-primary-strong)]"
                       disabled={savingBilling}
                       onClick={() => void handleCreateSeparateBillings()}
                     >
@@ -949,6 +950,7 @@ export function BillingsPage() {
                   <Button
                     type="button"
                     variant="secondary"
+                    className="focus-visible:outline-[var(--color-primary-strong)]"
                     disabled={savingBilling || combinedItems.length === 0}
                     onClick={() => void submitUnifiedBilling("link")}
                   >
@@ -959,7 +961,11 @@ export function BillingsPage() {
                         ? "Gerar cobrança (Link)"
                         : "Gerar cobrança e Link"}
                   </Button>
-                  <Button type="submit" disabled={savingBilling || combinedItems.length === 0}>
+                  <Button
+                    type="submit"
+                    className="focus-visible:outline-[var(--color-primary-strong)]"
+                    disabled={savingBilling || combinedItems.length === 0}
+                  >
                     <Printer className="h-4 w-4" />
                     {savingBilling
                       ? "Gerando..."

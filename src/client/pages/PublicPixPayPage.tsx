@@ -217,7 +217,10 @@ export function PublicPixPayPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="font-display text-xl text-[#352630]">Fatura de Cobrança</h1>
                   {isConfirmed && (
-                    <Badge variant="lime">
+                    <Badge
+                      variant="lime"
+                      className="border-[#cfe35b] bg-[#f6fad9] text-[#4e610d] dark:border-[#cfe35b] dark:bg-[#f6fad9] dark:text-[#4e610d]"
+                    >
                       <CheckCircle2 className="h-3 w-3" />
                       Paga
                     </Badge>
