@@ -162,7 +162,6 @@ function finalizePdfAsset(doc: jsPDF, filename: string, shareTitle: string): Gen
 
 export async function createBillingPdfAsset(
   billing: BillingRecord,
-  payUrl: string,
 ): Promise<GeneratedPdfAsset> {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const logo = await loadTaimoneyLogo();
@@ -381,7 +380,7 @@ export async function createBillingPdfAsset(
     doc.setFont("helvetica", "bold");
     doc.setFontSize(10.5);
     doc.setTextColor(...COLORS.text);
-    doc.text(`Responsável pagante: ${billing.personName}`, MARGIN_X + 5, y + 13.8);
+    doc.text("Cobrança múltipla", MARGIN_X + 5, y + 13.8);
 
     doc.setFont("helvetica", "bold");
     doc.setFontSize(16.5);
@@ -393,16 +392,15 @@ export async function createBillingPdfAsset(
     y += totalBoxH + 6;
   }
 
-  // Bloco Pix (com QR Code + link clicável + Copia e Cola)
+  // Bloco Pix (com QR Code + Chave Pix + Copia e Cola)
   const leftWidth = qrDataUrl ? CONTENT_WIDTH - 48 : CONTENT_WIDTH - 10;
   const brCodeLines = brCode ? doc.splitTextToSize(brCode, leftWidth - 4) : [];
   const notesLines = billing.notes ? doc.splitTextToSize(`Observação: ${billing.notes}`, leftWidth) : [];
   const pixBoxH = Math.max(
-    qrDataUrl ? 50 : 34,
-    27 +
-      notesLines.length * 4 +
-      (payUrl ? 11 : 0) +
-      (brCodeLines.length > 0 ? 7 + brCodeLines.length * 3.3 : 0),
+    qrDataUrl ? 52 : 34,
+    26 +
+      (notesLines.length > 0 ? notesLines.length * 4 + 1 : 0) +
+      (brCodeLines.length > 0 ? 8 + brCodeLines.length * 3.3 : 0),
   );
 
   ensureSpace(pixBoxH + 6);
@@ -441,21 +439,6 @@ export async function createBillingPdfAsset(
     doc.setTextColor(...COLORS.muted);
     doc.text(notesLines, px, py);
     py += notesLines.length * 4 + 1;
-  }
-
-  // Botão/Link clicável no PDF para copiar Pix com 1 toque
-  if (payUrl) {
-    const btnText = "Toque aqui para copiar o Pix (com valor preenchido)";
-    const btnW = Math.min(leftWidth, 92);
-    const btnH = 7.5;
-    doc.setFillColor(...COLORS.primary);
-    doc.roundedRect(px, py, btnW, btnH, 2.5, 2.5, "F");
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(8);
-    doc.setTextColor(...COLORS.white);
-    doc.text(btnText, px + 3, py + 5);
-    doc.link(px, py, btnW, btnH, { url: payUrl });
-    py += btnH + 3.5;
   }
 
   // Pix Copia e Cola

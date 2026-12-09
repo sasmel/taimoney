@@ -7,10 +7,12 @@ import {
   Copy,
   CreditCard,
   HandCoins,
+  Link2,
   Plus,
   Printer,
   QrCode,
   Receipt,
+  Smartphone,
   Trash2,
 } from "lucide-react";
 import { formatBRL } from "@shared/finance/currency";
@@ -188,6 +190,17 @@ export function BillingsPage() {
     [combinedItems],
   );
 
+  const distinctDebtors = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of combinedItems) {
+      const name = item.debtorName?.trim();
+      if (!name) continue;
+      const key = normalizeName(name);
+      if (!map.has(key)) map.set(key, name);
+    }
+    return Array.from(map.values());
+  }, [combinedItems]);
+
   const hasSavedPix = Boolean(data?.pixConfig?.pixKey && data?.pixConfig?.pixReceiverName);
 
   const handleSavePix = async (e: React.FormEvent) => {
@@ -224,11 +237,12 @@ export function BillingsPage() {
       : [...selectedPeople, name];
 
     setSelectedPeople(nextPeople);
-    // Mantém o primeiro responsável escolhido como pagante (editável manualmente no campo acima)
     if (nextPeople.length === 0) {
       setPersonName("");
-    } else if (!personName.trim() || alreadySelected) {
+    } else if (nextPeople.length === 1) {
       setPersonName(nextPeople[0]);
+    } else {
+      setPersonName("Cobrança múltipla");
     }
 
     // Não marca nenhuma dívida automaticamente ao adicionar uma pessoa.
@@ -294,6 +308,12 @@ export function BillingsPage() {
       toast.error("Informe um valor maior que zero.");
       return;
     }
+    const oneOffDebtor =
+      selectedPeople.length === 1
+        ? selectedPeople[0]
+        : personName.trim() && personName.trim() !== "Cobrança múltipla"
+          ? personName.trim()
+          : undefined;
     setOneOffItems((prev) => [
       ...prev,
       {
@@ -301,7 +321,7 @@ export function BillingsPage() {
         description: trimmed,
         amountCents: oneOffAmountCents,
         detail: "Cobrança pontual",
-        debtorName: personName.trim() || undefined,
+        debtorName: oneOffDebtor,
       },
     ]);
     setOneOffDesc("");
@@ -310,20 +330,54 @@ export function BillingsPage() {
 
   const buildPayUrl = (record: BillingRecord) => {
     const origin =
-      typeof window !== "undefined" && window.location.origin.startsWith("https://")
+      typeof window !== "undefined" && window.location.origin.startsWith("http")
         ? window.location.origin
         : "https://taimoney.s4muk4z.workers.dev";
-    const params = new URLSearchParams({
-      chave: record.pixKey,
-      titular: record.pixReceiverName,
-      valor: String(record.totalAmountCents),
-      para: record.personName,
-      ref: formatMonthBR(record.referenceMonth),
-    });
-    if (record.pixBankName) {
-      params.set("banco", record.pixBankName);
+    return `${origin}/pagar?id=${encodeURIComponent(record.id)}`;
+  };
+
+  const copyTextSafe = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // fallback abaixo
     }
-    return `${origin}/pagar?${params.toString()}`;
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleCopyBillingLink = async (record: BillingRecord) => {
+    const url = buildPayUrl(record);
+    const ok = await copyTextSafe(url);
+    if (ok) {
+      toast.success("Link da cobrança copiado!");
+    } else {
+      toast.error("Não foi possível copiar o link.");
+    }
+  };
+
+  const handleCopyPixKey = async (record: BillingRecord) => {
+    const ok = await copyTextSafe(record.pixKey);
+    if (ok) {
+      toast.success("Chave Pix copiada!");
+    } else {
+      toast.error("Não foi possível copiar a chave Pix.");
+    }
   };
 
   const handleCopyPixCode = async (record: BillingRecord) => {
@@ -337,22 +391,10 @@ export function BillingsPage() {
       toast.error("Não foi possível gerar o código Pix.");
       return;
     }
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(code);
-      } else {
-        const ta = document.createElement("textarea");
-        ta.value = code;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.focus();
-        ta.select();
-        document.execCommand("copy");
-        document.body.removeChild(ta);
-      }
+    const ok = await copyTextSafe(code);
+    if (ok) {
       toast.success("Pix Copia e Cola (com valor) copiado!");
-    } catch {
+    } else {
       toast.error("Não foi possível copiar o código Pix.");
     }
   };
@@ -364,7 +406,6 @@ export function BillingsPage() {
     setPreviewQrDataUrl("");
     setPreviewLoading(true);
     try {
-      const payUrl = buildPayUrl(record);
       const brCode = buildPixBrCode({
         pixKey: record.pixKey,
         receiverName: record.pixReceiverName,
@@ -372,7 +413,7 @@ export function BillingsPage() {
         txid: "TAIMONEY",
       });
       const [asset, qrUrl] = await Promise.all([
-        createBillingPdfAsset(record, payUrl),
+        createBillingPdfAsset(record),
         brCode
           ? QRCode.toDataURL(brCode, {
               width: 220,
@@ -392,13 +433,16 @@ export function BillingsPage() {
     }
   };
 
-  const handleCreateBilling = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitUnifiedBilling = async (mode: "pdf" | "link") => {
     if (!hasSavedPix) {
       toast.error("Salve sua chave Pix de recebimento acima antes de gerar a cobrança.");
       return;
     }
-    if (personName.trim().length < 2) {
+    const resolvedPersonName =
+      distinctDebtors.length > 1
+        ? "Cobrança múltipla"
+        : personName.trim() || distinctDebtors[0] || "";
+    if (resolvedPersonName.length < 2) {
       toast.error("Informe o nome da pessoa cobrada.");
       return;
     }
@@ -412,7 +456,7 @@ export function BillingsPage() {
       const res = await apiFetch<{ item: BillingRecord }>(`/api/billings?panel=${panel}`, {
         method: "POST",
         body: JSON.stringify({
-          personName: personName.trim(),
+          personName: resolvedPersonName,
           referenceMonth: month,
           items: combinedItems,
           notes: notes.trim() || null,
@@ -428,20 +472,35 @@ export function BillingsPage() {
           : prev,
       );
       setSelectedPeople([]);
-      setSelectedPeople([]);
       setPersonName("");
       setSelectedCardInstallmentIds([]);
       setSelectedLoanIds([]);
       setOneOffItems([]);
       setNotes("");
-      toast.success("Cobrança única gerada! Preparando PDF...");
       invalidate(["billings"]);
-      void triggerPdfPrint(res.item);
+
+      if (mode === "pdf") {
+        toast.success("Cobrança gerada! Preparando PDF...");
+        void triggerPdfPrint(res.item);
+      } else {
+        const url = buildPayUrl(res.item);
+        const copied = await copyTextSafe(url);
+        if (copied) {
+          toast.success("Cobrança gerada e link copiado!");
+        } else {
+          toast.success("Cobrança gerada! Clique em Link na lista abaixo para copiar.");
+        }
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao gerar cobrança.");
     } finally {
       setSavingBilling(false);
     }
+  };
+
+  const handleCreateBilling = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitUnifiedBilling("pdf");
   };
 
   const handleCreateSeparateBillings = async () => {
@@ -465,7 +524,7 @@ export function BillingsPage() {
         const res = await apiFetch<{ item: BillingRecord }>(`/api/billings?panel=${panel}`, {
           method: "POST",
           body: JSON.stringify({
-            personName: personName.trim(),
+            personName: item.debtorName?.trim() || personName.trim(),
             referenceMonth: month,
             items: [item],
             notes: notes.trim() || null,
@@ -631,8 +690,8 @@ export function BillingsPage() {
             <form onSubmit={handleCreateBilling} className="space-y-5">
               <div className="space-y-2">
                 <Input
-                  label="Responsável pagante (quem vai receber e pagar esta cobrança)"
-                  placeholder="Ex: João (mesmo cobrando dívidas de mais de uma pessoa)"
+                  label="Nome da cobrança / Pessoa cobrada"
+                  placeholder="Ex: João (preenchido automaticamente ao selecionar pessoas)"
                   value={personName}
                   onChange={(e) => {
                     setPersonName(e.target.value);
@@ -896,6 +955,19 @@ export function BillingsPage() {
                         : `Gerar separadas (${combinedItems.length} faturas)`}
                     </Button>
                   )}
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={savingBilling || combinedItems.length === 0}
+                    onClick={() => void submitUnifiedBilling("link")}
+                  >
+                    <Link2 className="h-4 w-4" />
+                    {savingBilling
+                      ? "Gerando..."
+                      : combinedItems.length > 1
+                        ? "Gerar cobrança (Link)"
+                        : "Gerar cobrança e Link"}
+                  </Button>
                   <Button type="submit" disabled={savingBilling || combinedItems.length === 0}>
                     <Printer className="h-4 w-4" />
                     {savingBilling
@@ -977,6 +1049,14 @@ export function BillingsPage() {
                         >
                           <Copy className="h-3.5 w-3.5" />
                           Copiar Pix
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void handleCopyBillingLink(billing)}
+                        >
+                          <Link2 className="h-3.5 w-3.5" />
+                          Link
                         </Button>
                         <Button
                           size="sm"
@@ -1148,7 +1228,7 @@ export function BillingsPage() {
                             Cobrança total ({groups.length} pessoas)
                           </p>
                           <p className="text-sm font-extrabold text-[#352630]">
-                            Responsável pagante: {previewBilling.personName}
+                            Cobrança múltipla
                           </p>
                         </div>
                         <div className="text-right">
@@ -1182,15 +1262,33 @@ export function BillingsPage() {
                       <p className="text-xs text-[#796B74]">Observação: {previewBilling.notes}</p>
                     )}
 
-                    <div className="pt-1.5">
-                      <a
-                        href={buildPayUrl(previewBilling)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-block rounded-xl bg-[#FF5097] px-3.5 py-2 text-xs font-extrabold text-white no-underline"
+                    <div className="flex flex-wrap gap-2 pt-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => void handleCopyPixCode(previewBilling)}
                       >
-                        Toque aqui para copiar o Pix (com valor preenchido)
-                      </a>
+                        <Copy className="h-3.5 w-3.5" />
+                        Copiar Pix Copia e Cola
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => void handleCopyPixKey(previewBilling)}
+                      >
+                        <Smartphone className="h-3.5 w-3.5" />
+                        Copiar chave Pix
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void handleCopyBillingLink(previewBilling)}
+                      >
+                        <Link2 className="h-3.5 w-3.5" />
+                        Copiar link da cobrança
+                      </Button>
                     </div>
                   </div>
 

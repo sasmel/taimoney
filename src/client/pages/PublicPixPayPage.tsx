@@ -1,12 +1,43 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import QRCode from "qrcode";
-import { Check, Copy, QrCode, Smartphone } from "lucide-react";
+import { Check, CheckCircle2, Copy, QrCode, Smartphone } from "lucide-react";
 import { formatBRL } from "@shared/finance/currency";
+import { formatDateBR, formatMonthBR } from "@shared/finance/dates";
 import { buildPixBrCode } from "@shared/finance/pix-brcode";
+import type { BillingItemEntry } from "@/hooks/useAppQueries";
 import { BrandLogo } from "@/components/BrandLogo";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+
+interface PublicBillingData {
+  id: string;
+  personName: string;
+  referenceMonth: string;
+  items: BillingItemEntry[];
+  totalAmountCents: number;
+  pixKey: string;
+  pixReceiverName: string;
+  pixBankName: string | null;
+  status: string;
+  notes: string | null;
+  createdAt: string;
+}
+
+const MODALITY_LABELS: Record<BillingItemEntry["modality"], string> = {
+  card: "Cartão",
+  pix_loan: "Empréstimo Pix",
+  one_off: "Cobrança pontual",
+};
+
+function normalizeName(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
 
 async function copyTextSafe(text: string): Promise<boolean> {
   try {
@@ -35,12 +66,64 @@ async function copyTextSafe(text: string): Promise<boolean> {
 
 export function PublicPixPayPage() {
   const [params] = useSearchParams();
-  const pixKey = (params.get("chave") || "").trim();
-  const receiverName = (params.get("titular") || "Taimoney").trim();
-  const bankName = (params.get("banco") || "").trim();
-  const personName = (params.get("para") || "").trim();
-  const refLabel = (params.get("ref") || "").trim();
-  const amountCents = Number(params.get("valor") || "0");
+  const billingId = (params.get("id") || "").trim();
+
+  // Fallback para links antigos sem ?id=
+  const legacyPixKey = (params.get("chave") || "").trim();
+  const legacyReceiverName = (params.get("titular") || "Taimoney").trim();
+  const legacyBankName = (params.get("banco") || "").trim();
+  const legacyPersonName = (params.get("para") || "").trim();
+  const legacyRefLabel = (params.get("ref") || "").trim();
+  const legacyAmountCents = Number(params.get("valor") || "0");
+
+  const [billing, setBilling] = useState<PublicBillingData | null>(null);
+  const [loadingBilling, setLoadingBilling] = useState(Boolean(billingId));
+  const [billingError, setBillingError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!billingId) {
+      setBilling(null);
+      setLoadingBilling(false);
+      setBillingError(null);
+      return;
+    }
+
+    let active = true;
+    setLoadingBilling(true);
+    setBillingError(null);
+
+    fetch(`/api/public/billings/${encodeURIComponent(billingId)}`)
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error("Cobrança não encontrada ou removida.");
+        }
+        return (await res.json()) as { item: PublicBillingData };
+      })
+      .then((data) => {
+        if (active) {
+          setBilling(data.item);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setBillingError(
+            err instanceof Error ? err.message : "Não foi possível carregar a cobrança.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingBilling(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [billingId]);
+
+  const pixKey = billing ? billing.pixKey : legacyPixKey;
+  const receiverName = billing ? billing.pixReceiverName : legacyReceiverName;
+  const bankName = billing ? billing.pixBankName || "" : legacyBankName;
+  const amountCents = billing ? billing.totalAmountCents : legacyAmountCents;
 
   const brCode = useMemo(() => {
     if (!pixKey) return "";
@@ -77,6 +160,30 @@ export function PublicPixPayPage() {
     };
   }, [brCode]);
 
+  const debtorGroups = useMemo(() => {
+    if (!billing) return [];
+    const groups: Array<{
+      name: string;
+      totalCents: number;
+      items: BillingItemEntry[];
+    }> = [];
+    const idxMap = new Map<string, number>();
+
+    for (const item of billing.items) {
+      const name = (item.debtorName?.trim() || billing.personName).trim();
+      const key = normalizeName(name);
+      const idx = idxMap.get(key);
+      if (idx === undefined) {
+        idxMap.set(key, groups.length);
+        groups.push({ name, totalCents: item.amountCents, items: [item] });
+      } else {
+        groups[idx].totalCents += item.amountCents;
+        groups[idx].items.push(item);
+      }
+    }
+    return groups;
+  }, [billing]);
+
   const handleCopy = async (type: "brcode" | "key", value: string) => {
     const ok = await copyTextSafe(value);
     if (ok) {
@@ -85,7 +192,24 @@ export function PublicPixPayPage() {
     }
   };
 
-  if (!pixKey) {
+  if (loadingBilling) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#fffbfd] p-4 text-[#352630]">
+        <Card className="w-full max-w-md space-y-4 p-8 text-center">
+          <div className="flex justify-center">
+            <img
+              src="/branding/taimoney-symbol.svg"
+              alt="Taimoney"
+              className="h-12 w-12 animate-pulse"
+            />
+          </div>
+          <p className="text-sm font-bold text-[#796b74]">Carregando fatura de cobrança...</p>
+        </Card>
+      </div>
+    );
+  }
+
+  if (billingError || (!billing && !legacyPixKey)) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#fffbfd] p-4 text-[#352630]">
         <Card className="w-full max-w-md space-y-4 p-6 text-center">
@@ -93,13 +217,229 @@ export function PublicPixPayPage() {
             <BrandLogo variant="full" className="h-14" />
           </div>
           <p className="text-sm font-bold text-[#796b74]">
-            Link de pagamento inválido ou incompleto.
+            {billingError || "Link de pagamento inválido ou incompleto."}
           </p>
         </Card>
       </div>
     );
   }
 
+  // Modo completo: Fatura com todo o descritivo igual ao PDF
+  if (billing) {
+    const multi = debtorGroups.length > 1;
+    const isConfirmed = billing.status === "CONFIRMED";
+
+    return (
+      <div className="min-h-screen bg-[#f4eff2] px-3 py-5 text-[#352630] sm:px-6 sm:py-8">
+        <div className="mx-auto w-full max-w-[794px] space-y-5 rounded-3xl border border-[#f0e5eb] bg-white p-5 shadow-xl sm:p-8">
+          {/* Cabeçalho */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#FF5097] pb-4">
+            <div className="flex items-center gap-3">
+              <img
+                src="/branding/taimoney-logo-light.svg"
+                alt="Taimoney"
+                className="h-11 w-auto object-contain sm:h-12"
+              />
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-display text-xl text-[#352630]">Fatura de Cobrança</p>
+                  {isConfirmed && (
+                    <Badge variant="lime">
+                      <CheckCircle2 className="h-3 w-3" />
+                      Paga
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs font-semibold text-[#796B74]">
+                  Referência: {formatMonthBR(billing.referenceMonth)}
+                </p>
+              </div>
+            </div>
+            <div className="text-right text-xs text-[#796B74]">
+              <p className="font-bold text-[#352630]">Taimoney®</p>
+              <p>Emitido em {formatDateBR(billing.createdAt.slice(0, 10))}</p>
+            </div>
+          </div>
+
+          {/* Grupos por pessoa + tabela de itens */}
+          <div className="space-y-5">
+            {debtorGroups.map((group) => (
+              <div key={group.name} className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FFF0F6] p-4">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase text-[#796B74]">
+                      {multi ? "Cobrança de" : "Cobrança para"}
+                    </p>
+                    <p className="font-display text-xl text-[#352630]">{group.name}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[11px] font-bold uppercase text-[#796B74]">
+                      {multi ? "Subtotal" : "Valor total a pagar"}
+                    </p>
+                    <p className="text-2xl font-extrabold tabular-nums text-[#B80D57]">
+                      {formatBRL(group.totalCents)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-[#F0E5EB] text-left text-[#796B74]">
+                        <th className="py-2 pr-2">Tipo</th>
+                        <th className="py-2 pr-2">Descrição</th>
+                        <th className="py-2 text-right">Valor</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {group.items.map((item, idx) => (
+                        <tr key={idx} className="border-b border-[#F0E5EB]">
+                          <td className="py-2 pr-2 font-bold text-[#B80D57] whitespace-nowrap">
+                            {MODALITY_LABELS[item.modality]}
+                          </td>
+                          <td className="py-2 pr-2">
+                            <p className="font-bold text-[#352630]">{item.description}</p>
+                            {item.detail && (
+                              <p className="text-[11px] text-[#796B74]">{item.detail}</p>
+                            )}
+                          </td>
+                          <td className="py-2 text-right font-extrabold tabular-nums text-[#352630] whitespace-nowrap">
+                            {formatBRL(item.amountCents)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))}
+
+            {multi && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#FF5097] bg-[#FFF0F6] p-4">
+                <div>
+                  <p className="text-[11px] font-bold uppercase text-[#796B74]">
+                    Cobrança total ({debtorGroups.length} pessoas)
+                  </p>
+                  <p className="text-sm font-extrabold text-[#352630]">Cobrança múltipla</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[11px] font-bold uppercase text-[#796B74]">
+                    Valor total a pagar
+                  </p>
+                  <p className="text-2xl font-extrabold tabular-nums text-[#B80D57]">
+                    {formatBRL(billing.totalAmountCents)}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Bloco de Pagamento via Pix */}
+          <div className="space-y-4 rounded-2xl border border-[#cfe35b] bg-[#F6FAD9] p-4 sm:p-5">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+              <div className="min-w-0 flex-1 space-y-2">
+                <p className="text-xs font-bold uppercase text-[#4e610d]">
+                  Dados para Pagamento via Pix
+                </p>
+                <p className="text-sm font-extrabold text-[#352630] break-all">
+                  Chave Pix: <span className="select-all">{billing.pixKey}</span>
+                </p>
+                <p className="text-xs text-[#352630]">
+                  Titular: <strong>{billing.pixReceiverName}</strong>
+                  {billing.pixBankName ? ` · Banco: ${billing.pixBankName}` : ""}
+                </p>
+                {billing.notes && (
+                  <p className="text-xs text-[#796B74]">Observação: {billing.notes}</p>
+                )}
+
+                <div className="flex flex-col gap-2 pt-2 sm:flex-row sm:flex-wrap">
+                  {brCode && (
+                    <Button
+                      type="button"
+                      size="md"
+                      onClick={() => handleCopy("brcode", brCode)}
+                    >
+                      {copiedType === "brcode" ? (
+                        <>
+                          <Check className="h-4 w-4" />
+                          Pix Copia e Cola copiado!
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-4 w-4" />
+                          Copiar Pix Copia e Cola (com valor)
+                        </>
+                      )}
+                    </Button>
+                  )}
+
+                  <Button
+                    type="button"
+                    size="md"
+                    variant="secondary"
+                    onClick={() => handleCopy("key", billing.pixKey)}
+                  >
+                    {copiedType === "key" ? (
+                      <>
+                        <Check className="h-4 w-4" />
+                        Chave Pix copiada!
+                      </>
+                    ) : (
+                      <>
+                        <Smartphone className="h-4 w-4" />
+                        Copiar chave Pix ({billing.pixKey})
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+
+              {qrDataUrl && (
+                <div className="shrink-0 flex flex-col items-center gap-1 self-center rounded-2xl border border-[#cfe35b] bg-white p-2.5 text-center sm:self-start">
+                  <img
+                    src={qrDataUrl}
+                    alt="QR Code Pix com valor preenchido"
+                    className="h-36 w-36"
+                  />
+                  <span className="max-w-[140px] text-[10px] font-bold leading-tight text-[#4e610d]">
+                    Escaneie no app do banco (valor já preenchido)
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {brCode && (
+              <div className="rounded-xl border border-[#cfe35b] bg-white p-3">
+                <p className="mb-1 text-[10px] font-bold uppercase text-[#4e610d]">
+                  Pix Copia e Cola (valor já preenchido):
+                </p>
+                <p className="break-all font-mono text-[10px] leading-relaxed text-[#352630] select-all">
+                  {brCode}
+                </p>
+              </div>
+            )}
+
+            <p className="text-[11px] text-[#4e610d]">
+              Abra o app do seu banco → <strong>Pix</strong> → <strong>Pix Copia e Cola</strong> e
+              cole o código (ou copie apenas a chave Pix acima para digitar).
+            </p>
+          </div>
+
+          {/* Rodapé */}
+          <div className="flex items-center justify-between border-t border-[#F0E5EB] pt-3 text-[11px] text-[#796B74]">
+            <div className="flex items-center gap-2">
+              <img src="/branding/taimoney-symbol.svg" alt="Taimoney" className="h-5 w-5" />
+              <span className="font-bold text-[#352630]">Taimoney®</span>
+              <span>— Controle Financeiro Pessoal</span>
+            </div>
+            <span className="font-bold">Total: {formatBRL(billing.totalAmountCents)}</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Fallback para links legados (?chave=...&valor=...)
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#fffbfd] p-4 text-[#352630]">
       <div className="w-full max-w-md space-y-4">
@@ -110,15 +450,15 @@ export function PublicPixPayPage() {
 
         <Card className="space-y-5 border-2 border-[#ff5097]/30 bg-white p-6 text-[#352630] shadow-lg">
           <div className="rounded-2xl bg-[#fff0f6] p-4 text-center">
-            {personName && (
+            {legacyPersonName && (
               <p className="text-xs font-bold uppercase text-[#796b74]">
-                Cobrança para {personName}
-                {refLabel ? ` · ${refLabel}` : ""}
+                Cobrança para {legacyPersonName}
+                {legacyRefLabel ? ` · ${legacyRefLabel}` : ""}
               </p>
             )}
-            {amountCents > 0 && (
+            {legacyAmountCents > 0 && (
               <p className="mt-1 font-display text-3xl tabular-nums text-[#b80d57]">
-                {formatBRL(amountCents)}
+                {formatBRL(legacyAmountCents)}
               </p>
             )}
             <p className="mt-1 text-xs font-semibold text-[#352630]">
