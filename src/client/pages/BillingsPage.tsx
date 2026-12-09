@@ -236,7 +236,7 @@ export function BillingsPage() {
     } else if (nextPeople.length === 1) {
       setPersonName(nextPeople[0]);
     } else {
-      setPersonName("Cobrança múltipla");
+      setPersonName(MULTI_BILLING_LABEL);
     }
 
     // Não marca nenhuma dívida automaticamente ao adicionar uma pessoa.
@@ -282,7 +282,7 @@ export function BillingsPage() {
     if (uniqueNames.length === 1) {
       setPersonName(uniqueNames[0]);
     } else if (uniqueNames.length > 1) {
-      setPersonName("Cobrança múltipla");
+      setPersonName(MULTI_BILLING_LABEL);
     }
   };
 
@@ -703,6 +703,7 @@ export function BillingsPage() {
                           <button
                             key={name}
                             type="button"
+                            aria-pressed={isSelected}
                             onClick={() => handleSelectPersonQuick(name)}
                             className={`rounded-full border px-3 py-1 text-xs font-bold cursor-pointer transition-colors ${
                               isSelected
@@ -723,6 +724,7 @@ export function BillingsPage() {
                     <span className="font-bold text-[var(--color-text-muted)]">Cartão:</span>
                     <button
                       type="button"
+                      aria-pressed={cardScope === "all"}
                       onClick={() => setCardScope("all")}
                       className={`rounded-full px-2.5 py-0.5 font-bold cursor-pointer transition-colors ${
                         cardScope === "all"
@@ -734,6 +736,7 @@ export function BillingsPage() {
                     </button>
                     <button
                       type="button"
+                      aria-pressed={cardScope === "month"}
                       onClick={() => setCardScope("month")}
                       className={`rounded-full px-2.5 py-0.5 font-bold cursor-pointer transition-colors ${
                         cardScope === "month"
@@ -1208,7 +1211,7 @@ export function BillingsPage() {
                             {totalPeopleCount === 1 ? "pessoa" : "pessoas"})
                           </p>
                           <p className="text-sm font-extrabold text-[#352630]">
-                            Cobrança múltipla
+                            {MULTI_BILLING_LABEL}
                           </p>
                         </div>
                         <div className="text-right">
@@ -1246,6 +1249,7 @@ export function BillingsPage() {
                       <Button
                         type="button"
                         size="sm"
+                        className="focus-visible:outline-[#b80d57]"
                         onClick={() => void handleCopyPixCode(previewBilling)}
                       >
                         <Copy className="h-3.5 w-3.5" />
@@ -1255,6 +1259,7 @@ export function BillingsPage() {
                         type="button"
                         size="sm"
                         variant="secondary"
+                        className="focus-visible:outline-[#b80d57]"
                         onClick={() => void handleCopyPixKey(previewBilling)}
                       >
                         <Smartphone className="h-3.5 w-3.5" />
@@ -1264,6 +1269,7 @@ export function BillingsPage() {
                         type="button"
                         size="sm"
                         variant="outline"
+                        className="border-[#f0e5eb] bg-white text-[#352630] hover:bg-[#fff0f6] focus-visible:outline-[#b80d57]"
                         onClick={() => void handleCopyBillingLink(previewBilling)}
                       >
                         <Link2 className="h-3.5 w-3.5" />
@@ -1289,7 +1295,7 @@ export function BillingsPage() {
 
               <div className="flex items-center justify-between border-t border-[#F0E5EB] pt-3 text-[11px] text-[#796B74]">
                 <div className="flex items-center gap-2">
-                  <img src="/branding/taimoney-symbol.svg" alt="Taimoney" className="h-5 w-5" />
+                  <img src="/branding/taimoney-symbol.svg" alt="" aria-hidden="true" className="h-5 w-5" />
                   <span className="font-bold text-[#352630]">Taimoney®</span>
                   <span>— Controle Financeiro Pessoal</span>
                 </div>

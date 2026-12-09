@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import QRCode from "qrcode";
 import { Check, CheckCircle2, Copy, QrCode, Smartphone } from "lucide-react";
-import { MODALITY_LABELS, groupBillingItemsByDebtor } from "@shared/finance/billing-grouping";
+import {
+  MODALITY_LABELS,
+  MULTI_BILLING_LABEL,
+  groupBillingItemsByDebtor,
+} from "@shared/finance/billing-grouping";
 import { formatBRL } from "@shared/finance/currency";
 import { formatDateBR, formatMonthBR } from "@shared/finance/dates";
 import { buildPixBrCode } from "@shared/finance/pix-brcode";
@@ -11,7 +15,6 @@ import { copyTextSafe } from "@/lib/clipboard";
 import { BrandLogo } from "@/components/BrandLogo";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
 
 interface PublicBillingData {
   id: string;
@@ -163,7 +166,7 @@ export function PublicPixPayPage() {
   if (loadingBilling) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#fffbfd] p-4 text-[#352630]">
-        <Card className="w-full max-w-md space-y-4 border-[#f0e5eb] bg-white p-8 text-center text-[#352630]">
+        <div className="w-full max-w-md space-y-4 rounded-3xl border border-[#f0e5eb] bg-white p-8 text-center text-[#352630] shadow-[0_2px_10px_-4px_rgba(53,38,48,0.06)]">
           <div className="flex justify-center">
             <img
               src="/branding/taimoney-symbol.svg"
@@ -173,7 +176,7 @@ export function PublicPixPayPage() {
           </div>
           <h1 className="font-display text-lg text-[#352630]">Fatura de Cobrança</h1>
           <p className="text-sm font-bold text-[#796b74]">Carregando fatura de cobrança...</p>
-        </Card>
+        </div>
       </main>
     );
   }
@@ -181,7 +184,7 @@ export function PublicPixPayPage() {
   if (billingError || (!billing && !legacyPixKey)) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#fffbfd] p-4 text-[#352630]">
-        <Card className="w-full max-w-md space-y-4 border-[#f0e5eb] bg-white p-6 text-center text-[#352630]">
+        <div className="w-full max-w-md space-y-4 rounded-3xl border border-[#f0e5eb] bg-white p-6 text-center text-[#352630] shadow-[0_2px_10px_-4px_rgba(53,38,48,0.06)]">
           <div className="flex justify-center">
             <BrandLogo variant="full" className="h-14" />
           </div>
@@ -189,7 +192,7 @@ export function PublicPixPayPage() {
           <p className="text-sm font-bold text-[#796b74]">
             {billingError || "Link de pagamento inválido ou incompleto."}
           </p>
-        </Card>
+        </div>
       </main>
     );
   }
@@ -314,7 +317,7 @@ export function PublicPixPayPage() {
                     Cobrança total ({namedDebtorCount || debtorGroups.length}{" "}
                     {(namedDebtorCount || debtorGroups.length) === 1 ? "pessoa" : "pessoas"})
                   </p>
-                  <p className="text-sm font-extrabold text-[#352630]">Cobrança múltipla</p>
+                  <p className="text-sm font-extrabold text-[#352630]">{MULTI_BILLING_LABEL}</p>
                 </div>
                 <div className="text-right">
                   <p className="text-[11px] font-bold uppercase text-[#796B74]">
@@ -448,7 +451,7 @@ export function PublicPixPayPage() {
           <h1 className="text-xs font-semibold text-[#796b74]">Pagamento rápido via Pix</h1>
         </div>
 
-        <Card className="space-y-5 border-2 border-[#ff5097]/30 bg-white p-6 text-[#352630] shadow-lg">
+        <div className="space-y-5 rounded-3xl border-2 border-[#ff5097]/30 bg-white p-6 text-[#352630] shadow-lg">
           <div className="rounded-2xl bg-[#fff0f6] p-4 text-center">
             {legacyPersonName && (
               <p className="text-xs font-bold uppercase text-[#796b74]">
@@ -488,7 +491,7 @@ export function PublicPixPayPage() {
               <Button
                 type="button"
                 size="lg"
-                className="h-auto min-h-12 w-full py-2 whitespace-normal text-center"
+                className="h-auto min-h-12 w-full py-2 whitespace-normal text-center focus-visible:outline-[#b80d57]"
                 onClick={() => void handleCopy("brcode", brCode)}
               >
                 {copiedType === "brcode" ? (
@@ -509,7 +512,7 @@ export function PublicPixPayPage() {
               type="button"
               size="md"
               variant="secondary"
-              className="h-auto min-h-10 w-full py-2 whitespace-normal text-center"
+              className="h-auto min-h-10 w-full py-2 whitespace-normal text-center focus-visible:outline-[#b80d57]"
               onClick={() => void handleCopy("key", pixKey)}
             >
               {copiedType === "key" ? (
@@ -545,7 +548,7 @@ export function PublicPixPayPage() {
             Abra o app do seu banco → <strong>Pix</strong> → <strong>Pix Copia e Cola</strong> e
             cole o código. O valor já virá preenchido automaticamente.
           </p>
-        </Card>
+        </div>
       </div>
     </main>
   );

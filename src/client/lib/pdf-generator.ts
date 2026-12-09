@@ -1,6 +1,10 @@
 import { jsPDF } from "jspdf";
 import QRCode from "qrcode";
-import { MODALITY_LABELS, groupBillingItemsByDebtor } from "@shared/finance/billing-grouping";
+import {
+  MODALITY_LABELS,
+  MULTI_BILLING_LABEL,
+  groupBillingItemsByDebtor,
+} from "@shared/finance/billing-grouping";
 import { formatBRL } from "@shared/finance/currency";
 import { formatDateBR, formatMonthBR } from "@shared/finance/dates";
 import { buildPixBrCode } from "@shared/finance/pix-brcode";
@@ -362,7 +366,7 @@ export async function createBillingPdfAsset(
     doc.setFont("helvetica", "bold");
     doc.setFontSize(10.5);
     doc.setTextColor(...COLORS.text);
-    doc.text("Cobrança múltipla", MARGIN_X + 5, y + 13.8);
+    doc.text(MULTI_BILLING_LABEL, MARGIN_X + 5, y + 13.8);
 
     doc.setFont("helvetica", "bold");
     doc.setFontSize(16.5);

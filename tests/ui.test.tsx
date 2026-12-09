@@ -120,6 +120,11 @@ describe("Componentes de Interface — Taimoney", () => {
         reader.readAsText(asset.blob, "latin1");
       });
       expect(rawPdf).toContain("/URI (https://taimoney.s4muk4z.workers.dev/pagar?id=11111111-1111-4111-8111-111111111111)");
+      expect(rawPdf).toContain("tailane@pix.com");
+      expect(rawPdf).toContain("CHAVE PIX");
+      expect(rawPdf).toContain("PIX COPIA E COLA");
+      expect(rawPdf).toContain("Cobrança múltipla");
+      expect(rawPdf).toContain("/Subtype /Image");
       expect(rawPdf).not.toContain("Responsável pagante");
     } finally {
       globalThis.Image = OriginalImage;

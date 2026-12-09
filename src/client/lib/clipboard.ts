@@ -9,8 +9,9 @@ export async function copyTextSafe(text: string): Promise<boolean> {
   }
   const previousActive =
     typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
+  let textarea: HTMLTextAreaElement | null = null;
   try {
-    const textarea = document.createElement("textarea");
+    textarea = document.createElement("textarea");
     textarea.value = text;
     textarea.readOnly = true;
     textarea.setAttribute("aria-hidden", "true");
@@ -20,12 +21,11 @@ export async function copyTextSafe(text: string): Promise<boolean> {
     document.body.appendChild(textarea);
     textarea.focus({ preventScroll: true });
     textarea.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(textarea);
-    previousActive?.focus?.({ preventScroll: true });
-    return ok;
+    return document.execCommand("copy");
   } catch {
-    previousActive?.focus?.({ preventScroll: true });
     return false;
+  } finally {
+    textarea?.remove();
+    previousActive?.focus?.({ preventScroll: true });
   }
 }
