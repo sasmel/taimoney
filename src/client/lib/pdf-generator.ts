@@ -1,15 +1,14 @@
 import { jsPDF } from "jspdf";
 import QRCode from "qrcode";
+import {
+  MODALITY_LABELS,
+  MULTI_BILLING_LABEL,
+  groupBillingItemsByDebtor,
+} from "@shared/finance/billing-grouping";
 import { formatBRL } from "@shared/finance/currency";
 import { formatDateBR, formatMonthBR } from "@shared/finance/dates";
 import { buildPixBrCode } from "@shared/finance/pix-brcode";
-import type { BillingItemEntry, BillingRecord, ReportsResponse } from "@/hooks/useAppQueries";
-
-const MODALITY_LABELS: Record<BillingItemEntry["modality"], string> = {
-  card: "Cartão",
-  pix_loan: "Empréstimo Pix",
-  one_off: "Cobrança pontual",
-};
+import type { BillingRecord, ReportsResponse } from "@/hooks/useAppQueries";
 
 const PAGE_WIDTH = 210; // A4 mm
 const PAGE_HEIGHT = 297; // A4 mm
@@ -162,7 +161,7 @@ function finalizePdfAsset(doc: jsPDF, filename: string, shareTitle: string): Gen
 
 export async function createBillingPdfAsset(
   billing: BillingRecord,
-  payUrl: string,
+  payUrl?: string,
 ): Promise<GeneratedPdfAsset> {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const logo = await loadTaimoneyLogo();
@@ -236,34 +235,11 @@ export async function createBillingPdfAsset(
   y += 6;
 
   // Agrupa lançamentos por pessoa devedora (mantendo a ordem)
-  const debtorGroups: Array<{
-    name: string;
-    totalCents: number;
-    items: BillingItemEntry[];
-  }> = [];
-  const debtorGroupIndex = new Map<string, number>();
-
-  for (const item of billing.items) {
-    const rawName = (item.debtorName?.trim() || billing.personName).trim();
-    const key = rawName
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase();
-    const idx = debtorGroupIndex.get(key);
-    if (idx === undefined) {
-      debtorGroupIndex.set(key, debtorGroups.length);
-      debtorGroups.push({
-        name: rawName,
-        totalCents: item.amountCents,
-        items: [item],
-      });
-    } else {
-      debtorGroups[idx].totalCents += item.amountCents;
-      debtorGroups[idx].items.push(item);
-    }
-  }
-
-  const isMultiDebtor = debtorGroups.length > 1;
+  const {
+    groups: debtorGroups,
+    namedDebtorCount,
+    isMultiDebtor,
+  } = groupBillingItemsByDebtor(billing.items, billing.personName);
 
   // Cabeçalho da tabela de itens de uma pessoa
   const drawTableHeader = () => {
@@ -292,7 +268,15 @@ export async function createBillingPdfAsset(
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7.8);
     doc.setTextColor(...COLORS.muted);
-    doc.text(isMultiDebtor ? "COBRANÇA DE" : "COBRANÇA PARA", MARGIN_X + 5, y + 6);
+    doc.text(
+      group.isNamedDebtor
+        ? isMultiDebtor
+          ? "COBRANÇA DE"
+          : "COBRANÇA PARA"
+        : "ITENS ADICIONAIS",
+      MARGIN_X + 5,
+      y + 6,
+    );
     doc.text(
       isMultiDebtor ? "SUBTOTAL" : "VALOR TOTAL A PAGAR",
       PAGE_WIDTH - MARGIN_X - 5,
@@ -371,8 +355,9 @@ export async function createBillingPdfAsset(
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8);
     doc.setTextColor(...COLORS.muted);
+    const totalPeopleCount = namedDebtorCount || debtorGroups.length;
     doc.text(
-      `COBRANÇA TOTAL (${debtorGroups.length} PESSOAS)`,
+      `COBRANÇA TOTAL (${totalPeopleCount} ${totalPeopleCount === 1 ? "PESSOA" : "PESSOAS"})`,
       MARGIN_X + 5,
       y + 6.5,
     );
@@ -381,7 +366,7 @@ export async function createBillingPdfAsset(
     doc.setFont("helvetica", "bold");
     doc.setFontSize(10.5);
     doc.setTextColor(...COLORS.text);
-    doc.text(`Responsável pagante: ${billing.personName}`, MARGIN_X + 5, y + 13.8);
+    doc.text(MULTI_BILLING_LABEL, MARGIN_X + 5, y + 13.8);
 
     doc.setFont("helvetica", "bold");
     doc.setFontSize(16.5);
@@ -393,16 +378,34 @@ export async function createBillingPdfAsset(
     y += totalBoxH + 6;
   }
 
-  // Bloco Pix (com QR Code + link clicável + Copia e Cola)
+  // Bloco Pix (com QR Code + Chave Pix isolada + Copia e Cola + botão de link)
   const leftWidth = qrDataUrl ? CONTENT_WIDTH - 48 : CONTENT_WIDTH - 10;
+  doc.setFont("courier", "bold");
+  doc.setFontSize(8.5);
+  const pixKeyLines = doc.splitTextToSize(billing.pixKey, leftWidth - 4);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  const titularLine = `Titular: ${billing.pixReceiverName}${
+    billing.pixBankName ? ` · Banco: ${billing.pixBankName}` : ""
+  }`;
+  const titularLines = doc.splitTextToSize(titularLine, leftWidth);
+  doc.setFont("courier", "normal");
+  doc.setFontSize(6.5);
   const brCodeLines = brCode ? doc.splitTextToSize(brCode, leftWidth - 4) : [];
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
   const notesLines = billing.notes ? doc.splitTextToSize(`Observação: ${billing.notes}`, leftWidth) : [];
+
+  const keyBoxH = pixKeyLines.length * 3.8 + 3;
+  const codeBoxH = brCodeLines.length > 0 ? brCodeLines.length * 3.2 + 3 : 0;
   const pixBoxH = Math.max(
-    qrDataUrl ? 50 : 34,
-    27 +
-      notesLines.length * 4 +
-      (payUrl ? 11 : 0) +
-      (brCodeLines.length > 0 ? 7 + brCodeLines.length * 3.3 : 0),
+    qrDataUrl ? 56 : 40,
+    17 +
+      titularLines.length * 4.2 +
+      (notesLines.length > 0 ? notesLines.length * 4 + 1 : 0) +
+      (4 + keyBoxH + 3) +
+      (brCodeLines.length > 0 ? 4 + codeBoxH + 3 : 0) +
+      (payUrl ? 10 : 0),
   );
 
   ensureSpace(pixBoxH + 6);
@@ -419,22 +422,13 @@ export async function createBillingPdfAsset(
   doc.setFontSize(8.5);
   doc.setTextColor(...COLORS.limeText);
   doc.text("DADOS PARA PAGAMENTO VIA PIX", px, py);
-  py += 5.5;
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  doc.setTextColor(...COLORS.text);
-  doc.text(`Chave Pix: ${billing.pixKey}`, px, py);
-  py += 4.8;
+  py += 5;
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   doc.setTextColor(...COLORS.text);
-  const titularLine = `Titular: ${billing.pixReceiverName}${
-    billing.pixBankName ? ` · Banco: ${billing.pixBankName}` : ""
-  }`;
-  doc.text(doc.splitTextToSize(titularLine, leftWidth), px, py);
-  py += 5;
+  doc.text(titularLines, px, py);
+  py += titularLines.length * 4.2 + 1;
 
   if (notesLines.length > 0) {
     doc.setFontSize(8);
@@ -443,30 +437,32 @@ export async function createBillingPdfAsset(
     py += notesLines.length * 4 + 1;
   }
 
-  // Botão/Link clicável no PDF para copiar Pix com 1 toque
-  if (payUrl) {
-    const btnText = "Toque aqui para copiar o Pix (com valor preenchido)";
-    const btnW = Math.min(leftWidth, 92);
-    const btnH = 7.5;
-    doc.setFillColor(...COLORS.primary);
-    doc.roundedRect(px, py, btnW, btnH, 2.5, 2.5, "F");
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(8);
-    doc.setTextColor(...COLORS.white);
-    doc.text(btnText, px + 3, py + 5);
-    doc.link(px, py, btnW, btnH, { url: payUrl });
-    py += btnH + 3.5;
-  }
+  // Chave Pix em bloco limpo e isolado
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7);
+  doc.setTextColor(...COLORS.limeText);
+  doc.text("CHAVE PIX (PARA DIGITAR OU COPIAR):", px, py);
+  py += 2;
 
-  // Pix Copia e Cola
+  doc.setFillColor(...COLORS.white);
+  doc.setDrawColor(...COLORS.limeBorder);
+  doc.setLineWidth(0.25);
+  doc.roundedRect(px, py, leftWidth, keyBoxH, 2, 2, "FD");
+
+  doc.setFont("courier", "bold");
+  doc.setFontSize(8.5);
+  doc.setTextColor(...COLORS.text);
+  doc.text(pixKeyLines, px + 2, py + 4);
+  py += keyBoxH + 3.5;
+
+  // Pix Copia e Cola em bloco limpo e isolado
   if (brCodeLines.length > 0) {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7);
     doc.setTextColor(...COLORS.limeText);
     doc.text("PIX COPIA E COLA (VALOR JÁ PREENCHIDO):", px, py);
-    py += 2.2;
+    py += 2;
 
-    const codeBoxH = brCodeLines.length * 3.2 + 3;
     doc.setFillColor(...COLORS.white);
     doc.setDrawColor(...COLORS.limeBorder);
     doc.setLineWidth(0.25);
@@ -476,6 +472,21 @@ export async function createBillingPdfAsset(
     doc.setFontSize(6.5);
     doc.setTextColor(...COLORS.text);
     doc.text(brCodeLines, px + 2, py + 3.4);
+    py += codeBoxH + 3.5;
+  }
+
+  // Botão opcional para abrir o link de pagamento com 1 clique
+  if (payUrl) {
+    const btnText = "Abrir link para copiar Pix com 1 clique";
+    const btnW = Math.min(leftWidth, 76);
+    const btnH = 7;
+    doc.setFillColor(...COLORS.primaryStrong);
+    doc.roundedRect(px, py, btnW, btnH, 2.5, 2.5, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.8);
+    doc.setTextColor(...COLORS.white);
+    doc.text(btnText, px + 3, py + 4.7);
+    doc.link(px, py, btnW, btnH, { url: payUrl });
   }
 
   // QR Code à direita

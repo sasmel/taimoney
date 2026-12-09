@@ -903,5 +903,30 @@ describe("Integração API Taimoney — Auth, Isolamento e Regras Financeiras", 
     ).json()) as { items: Array<{ amountCents: number; description: string }> };
     expect(incomesAfter.items).toHaveLength(1);
     expect(incomesAfter.items[0].amountCents).toBe(40000);
+
+    // Endpoint público de cobrança: acesso sem cookie, sem campos internos e com no-store
+    const publicRes = await apiReq(env, `/api/public/billings/${created.id}`);
+    expect(publicRes.status).toBe(200);
+    expect(publicRes.headers.get("Cache-Control")).toBe("no-store");
+    const publicBody = (await publicRes.json()) as { item: Record<string, unknown> };
+    expect(publicBody.item.id).toBe(created.id);
+    expect(publicBody.item.personName).toBe("Mozi");
+    expect(publicBody.item.totalAmountCents).toBe(40000);
+    expect(publicBody.item.pixKey).toBe("lucas@pix.com.br");
+    expect(publicBody.item.status).toBe("CONFIRMED");
+    expect(Array.isArray(publicBody.item.items)).toBe(true);
+    expect(publicBody.item.userId).toBeUndefined();
+    expect(publicBody.item.profileId).toBeUndefined();
+    expect(publicBody.item.familyId).toBeUndefined();
+    expect(publicBody.item.confirmedIncomeId).toBeUndefined();
+
+    // ID inválido ou inexistente retorna 404
+    const invalidPublicRes = await apiReq(env, "/api/public/billings/invalid-id");
+    expect(invalidPublicRes.status).toBe(404);
+    const missingPublicRes = await apiReq(
+      env,
+      "/api/public/billings/00000000-0000-4000-8000-000000000000",
+    );
+    expect(missingPublicRes.status).toBe(404);
   });
 });

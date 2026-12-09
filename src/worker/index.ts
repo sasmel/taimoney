@@ -13,7 +13,7 @@ import { securityHeaders } from "./middleware/security";
 import { accountRoutes } from "./routes/account";
 import { adminRoutes } from "./routes/admin";
 import { approvalsRoutes } from "./routes/approvals";
-import { billingsRoutes } from "./routes/billings";
+import { billingsRoutes, publicBillingsRoutes } from "./routes/billings";
 import { cardsRoutes } from "./routes/cards";
 import { cashExpensesRoutes } from "./routes/cash-expenses";
 import { creditPurchasesRoutes } from "./routes/credit-purchases";
@@ -62,6 +62,10 @@ app.use(
   "/api/account/*",
   rateLimit({ windowMs: 60_000, maxRequests: 20, keyPrefix: "account" }),
 );
+app.use(
+  "/api/public/billings/*",
+  rateLimit({ windowMs: 60_000, maxRequests: 60, keyPrefix: "public-billings" }),
+);
 
 // Bloqueio explícito do cadastro público no Better Auth
 app.all("/api/auth/sign-up/*", (c) => {
@@ -103,6 +107,9 @@ app.all("/api/auth/*", (c) => {
 
 // Convites públicos (validação e aceite com token)
 app.route("/api/invitations", invitationsRoutes);
+
+// Cobranças públicas (visualização via link compartilhável)
+app.route("/api/public/billings", publicBillingsRoutes);
 
 // Rotas familiares (possui rotas públicas /invitations/validate e /invitations/accept + rotas autenticadas internas)
 app.route("/api/family", familyRoutes);
